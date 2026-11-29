@@ -10,6 +10,10 @@ from tools.release_contract.contracts import ContractError
 SCRIPT = re.compile(r"<script\b([^>]*)>([\s\S]*?)</script\s*>", re.IGNORECASE)
 NUXT_ID = re.compile(r"(?<![\w-])(?i:id)\s*=\s*([\"'])__NUXT_DATA__\1")
 DECODER = json.JSONDecoder()
+PRERENDERED_ROUTES = frozenset({
+    "/ip", "/ip/overview", "/ip/quality", "/ip/class-c", "/ip/bgp", "/ip/asn",
+    "/asn", "/details", "/cdn", "/environment",
+})
 
 
 def _load(text: str) -> object:
@@ -93,7 +97,7 @@ def normalize_build_metadata(text: str, epoch_ms: int, *, expected_id: str | Non
             or type(value["timestamp"]) is not int or not 0 <= value["timestamp"] <= 2**53 - 1
             or expected_id is not None and value["id"] != expected_id
             or "prerendered" in value and (not isinstance(value["prerendered"], list)
-                or any(not isinstance(route, str) or not route.startswith("/ip") or "?" in route or "#" in route
+                or any(not isinstance(route, str) or route not in PRERENDERED_ROUTES
                        for route in value["prerendered"]))):
         raise ContractError("unexpected Nuxt build metadata schema")
     # Find the top-level timestamp token with the JSON parser. This preserves
@@ -123,7 +127,7 @@ def canonicalize_operational_times(public: Path, valid_from: int) -> int:
     for path in public.rglob("_payload.json"):
         # Only framework payloads under the implemented prerendered route tree.
         relative = path.relative_to(public).parts
-        if not relative or relative[0] != "ip":
+        if "/" + "/".join(relative[:-1]) not in PRERENDERED_ROUTES:
             raise ContractError("unexpected framework payload location")
         original = path.read_bytes().decode("utf-8", errors="strict")
         normalized = normalize_payload(original, epoch_ms)

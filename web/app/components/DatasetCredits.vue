@@ -3,7 +3,10 @@ import { loadDatasetCredits, type CreditDocument } from '~/lib/datasetCredits'
 const route = useRoute()
 const release = useState<{ releaseId: string; validUntil: number; synthetic: boolean } | null>('atlas-release-info', () => null)
 const verifiedCredits = useState<CreditDocument | null>('atlas-dataset-credits', () => null)
-const pinned = computed(() => route.path.replace(/\/+$/, '') === '/ip' ? undefined : release.value?.releaseId)
+const { attribution } = useConnectivity()
+const onOverview = computed(() => route.path.replace(/\/+$/, '') === '/ip')
+const pinned = computed(() => onOverview.value ? attribution.value?.releaseId : release.value?.releaseId)
+const verifiedDocument = computed(() => onOverview.value ? attribution.value?.credits : verifiedCredits.value)
 const details = ref<HTMLDetailsElement>()
 const document = shallowRef<CreditDocument | null>(null)
 const loading = ref(false), error = ref(false)
@@ -15,7 +18,7 @@ async function load() {
   request = new AbortController()
   document.value = null; loading.value = true; error.value = false
   try {
-    const cached = verifiedCredits.value
+    const cached = verifiedDocument.value
     const value = cached && cached.release_id === pinned.value ? cached : await loadDatasetCredits(pinned.value, AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]))
     if (run === serial) document.value = value
   } catch { if (run === serial && !request.signal.aborted) error.value = true }
@@ -25,9 +28,9 @@ function toggle(event: Event) {
   if ((event.target as HTMLDetailsElement).open) void load()
   else { serial++; request?.abort(); loading.value = false }
 }
-watch([pinned, verifiedCredits], () => {
+watch([pinned, verifiedDocument], () => {
   document.value = null
-  const cached = verifiedCredits.value
+  const cached = verifiedDocument.value
   if (cached && cached.release_id === pinned.value) {
     serial++; request?.abort(); loading.value = false; error.value = false
     document.value = cached

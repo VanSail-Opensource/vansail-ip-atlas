@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { projectGraph } from '~/lib/bgpGraph'
 import type { GraphPath, GraphRelation, ProjectedEdge } from '~/lib/bgpGraph'
-import { fitGraphLabel, graphIdentityName, graphRelationshipLegend, type GraphIdentity, type GraphNodeName } from '~/lib/bgpGraphPresentation'
+import { fitGraphLabel, graphIdentityName, graphRelationshipLegend, missingGraphNames, type GraphIdentity, type GraphNodeName } from '~/lib/bgpGraphPresentation'
 const props = defineProps<{ paths: GraphPath[]; relationships: GraphRelation[]; origin: number; identities: readonly GraphIdentity[];
   loadNames: (asns: readonly number[], signal: AbortSignal) => Promise<readonly GraphNodeName[]> }>()
 const scale = ref(1), x = ref(0), y = ref(0), activePath = ref(-1)
@@ -14,8 +14,7 @@ let previous: { x: number; y: number; distance: number } | undefined
 const projection = computed(() => projectGraph(props.paths, props.relationships, props.origin))
 const identityNames = computed(() => new Map(props.identities.map(identity => [identity.asn, graphIdentityName(identity)])))
 const supplementalNames = shallowRef(new Map<number, string>())
-const neededNames = computed(() => projection.value.nodes.map(node => node.asn)
-  .filter(asn => asn !== props.origin && !identityNames.value.has(asn)))
+const neededNames = computed(() => missingGraphNames(projection.value.nodes.map(node => node.asn), identityNames.value))
 watchPostEffect(onCleanup => {
   const asns = neededNames.value
   supplementalNames.value = new Map()

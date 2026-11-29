@@ -1,5 +1,6 @@
 // Synthetic measurements only. Missing full-population gates never become passes.
 import { chromium } from 'playwright'
+import { isDetection, offlineDetection } from './browser-diagnostics-fixtures.mjs'
 import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import { gzipSync } from 'node:zlib'
 import { cpus, totalmem } from 'node:os'
@@ -80,6 +81,7 @@ async function contextForSample(mobile = true) {
   const context = await browser.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 },
     deviceScaleFactor: mobile ? 2 : 1, reducedMotion: 'no-preference', serviceWorkers: 'block' })
   await context.route('**/*', route => {
+    if (isDetection(route.request())) return offlineDetection(route)
     const url = new URL(route.request().url())
     if (url.origin === base.origin) return route.continue()
     report.errors.push(`Unexpected external request origin: ${url.origin}`)

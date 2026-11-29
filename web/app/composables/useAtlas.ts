@@ -1,11 +1,13 @@
-import { AtlasClient, type LookupAnswer, type OverviewAnswer, type RiskView, type ClassCView, type ClassCAnswer } from '~/lib/via3'
+import type { LookupAnswer, OverviewAnswer, RiskView, ClassCView, ClassCAnswer } from '~/lib/via3'
+import { atlasClient, clearAtlas, readAtlas } from '~/lib/atlasSession'
 import { resolve, validateOrigin } from '~/lib/query'
-import { loadDatasetCredits, type CreditDocument } from '~/lib/datasetCredits'
+import type { CreditDocument } from '~/lib/datasetCredits'
 import { trackSnapshotTime } from '~/lib/rpkiSnapshot'
 
-let atlas: AtlasClient | undefined
 export function useAtlas() {
   const route = useRoute()
+  const lastQuery = useState<string>('atlas-last-query', () => '')
+  let atlas: ReturnType<typeof atlasClient> | undefined
   const releaseInfo = useState<{ releaseId: string; validUntil: number; synthetic: boolean } | null>('atlas-release-info', () => null)
   const verifiedCredits = useState<CreditDocument | null>('atlas-dataset-credits', () => null)
   const result = shallowRef<LookupAnswer | OverviewAnswer | RiskView | ClassCView | null>(null)
@@ -42,8 +44,6 @@ export function useAtlas() {
     // page, resetting graph focus/pan or the selected ASN prefix page.
     const retained = background && result.value && Date.now() / 1000 < result.value.validUntil ? result.value : null
     if (!retained) {
-      releaseInfo.value = null
-      verifiedCredits.value = null
       result.value = null
       classC.value = null
     }
@@ -66,20 +66,16 @@ export function useAtlas() {
       return
     }
     current.value = state.q
+    lastQuery.value = state.q
     loading.value = !retained
     const controller = active
     pendingLookup = controller
     try {
-      atlas ??= new AtlasClient()
+      atlas ??= atlasClient()
       atlas.removeEventListener('invalidate', invalidate)
       atlas.addEventListener('invalidate', invalidate)
-      let answer: LookupAnswer | OverviewAnswer | RiskView | ClassCView
-      switch (path) {
-        case '/ip/overview': answer = await atlas.overview(state.q, active.signal); break
-        case '/ip/quality': answer = await atlas.risk(state.q, active.signal); break
-        case '/ip/class-c': answer = await atlas.classCView(state.q, active.signal); break
-        default: answer = await atlas.lookup(state.q, active.signal)
-      }
+      const action = path === '/ip/overview' ? 'overview' : path === '/ip/quality' ? 'risk' : path === '/ip/class-c' ? 'classCView' : 'lookup'
+      const { answer, credits } = await readAtlas(action, state.q, controller.signal, background)
       let pendingClassC: ClassCAnswer | null = null
       if (run !== serial) return
       if (Date.now() / 1000 >= answer.validUntil) throw new Error('release_expired')
@@ -92,22 +88,14 @@ export function useAtlas() {
       if ('profile' in answer) {
         pendingClassC = answer.profile
       }
-      // Reviewed credits are part of a production release. Verify their exact
-      // release document before showing facts that depend on those datasets.
-      if (!answer.synthetic) {
-        const credits = await loadDatasetCredits(answer.releaseId, AbortSignal.any([active.signal, AbortSignal.timeout(10_000)]))
-        if (run !== serial) return
-        if (credits.mode !== 'production') throw new Error('release_credits')
-        verifiedCredits.value = credits
-      }
-      if (Date.now() / 1000 >= answer.validUntil) throw new Error('release_expired')
+      verifiedCredits.value = credits
       if (!retained || retained.releaseId !== answer.releaseId || retained.q !== answer.q || ('bgp' in retained) !== ('bgp' in answer)) {
         result.value = answer
         classC.value = pendingClassC
       }
       releaseInfo.value = { releaseId: answer.releaseId, validUntil: answer.validUntil, synthetic: answer.synthetic }
     } catch (cause) {
-      if (run !== serial || active.signal.aborted) return
+      if (run !== serial || controller.signal.aborted) return
       const code = cause instanceof Error ? cause.message : ''
       error.value = code.includes('origin_not_member') ? 'This origin does not announce the selected prefix.'
         : code.includes('expir') ? 'This release has expired. A current atlas is required.'
@@ -116,13 +104,12 @@ export function useAtlas() {
       verifiedCredits.value = null
       result.value = null
       classC.value = null
-      atlas?.clear()
     } finally {
       if (pendingLookup === controller) pendingLookup = undefined
       if (run === serial) loading.value = false
     }
   }
-  function resume() { if (document.visibilityState === 'visible') { atlas?.clear(); void load(true) } }
+  function resume() { if (document.visibilityState === 'visible') { clearAtlas(); void load(true) } }
   async function loadGraphNames(asns: readonly number[], signal: AbortSignal) {
     const answer = data.value
     if (!atlas || !active || !answer) return []
@@ -144,7 +131,8 @@ export function useAtlas() {
       return false
     } finally { prefixBusy.value = false }
   }
-  watch(() => route.fullPath, () => { if (import.meta.client && ready) void load() })
+  const ownPath = route.path.replace(/\/+$/, '')
+  watch(() => route.fullPath, () => { if (import.meta.client && ready && route.path.replace(/\/+$/, '') === ownPath) void load() })
   onNuxtReady(() => {
     ready = true
     stopClock = trackSnapshotTime(value => {

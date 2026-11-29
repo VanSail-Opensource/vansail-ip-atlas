@@ -63,7 +63,7 @@ test('Chrome headerless Brotli abort is counted in the UI and rejected for cold 
 async function pageWithSnapshot() {
   const page=await browser.newPage()
   await page.setContent(`<nav aria-label="Atlas views"><a href="#bgp" onclick="document.querySelector('h1').textContent='BGP'">BGP</a></nav>
-    <section class="view-page"><h1>Overview</h1>
+    <section class="view-page"><h1>IP details</h1>
       <label>IP address or ASN<input></label><button>Look up address</button>
       <p class="status-panel glass" role="status">Opening the atlas…</p>
       <div class="bgp-controls">Observed route controls</div><section class="rpki-snapshots"><h2>Origin-specific RPKI</h2>
@@ -99,11 +99,15 @@ test('production submission keeps visible snapshot status and still binds the ex
   const page=await pageWithSnapshot(),releaseId='a'.repeat(64)
   try {
     await page.evaluate(releaseId=>{
-      document.querySelector('button').onclick=()=>{window.__atlasLastLookup={q:document.querySelector('input').value,releaseId,synthetic:false}}
+      document.querySelector('button').onclick=()=>{
+        const view=document.querySelector('.view-page')
+        view.dataset.verifiedQuery=document.querySelector('input').value
+        view.dataset.releaseId=releaseId
+      }
     },releaseId)
     let completed=false
     const pending=submitLookup(page,'1.1.1.1',{releaseId}).then(()=>{completed=true})
-    await page.waitForFunction(()=>window.__atlasLastLookup?.q==='1.1.1.1')
+    await page.waitForFunction(()=>document.querySelector('.view-page')?.dataset.verifiedQuery==='1.1.1.1')
     await completeLoading(page,pending,()=>completed)
     assert.equal((await page.locator('.rpki-snapshots').innerText()).includes('Snapshot result: valid'),true)
   } finally {await page.close()}
@@ -111,7 +115,7 @@ test('production submission keeps visible snapshot status and still binds the ex
 
 test('the loading wait also completes when no live status is rendered',{timeout:10000},async()=>{
   const page=await browser.newPage()
-  try {await page.setContent('<section class="view-page"><h1>Overview</h1></section>');await waitForAtlasView(page)}
+  try {await page.setContent('<section class="view-page"><h1>IP details</h1></section>');await waitForAtlasView(page)}
   finally {await page.close()}
 })
 
@@ -120,8 +124,8 @@ test('IPv6 subnet navigation admits its distinct title but rejects a duplicated 
   try {
     await page.setContent(`<nav aria-label="Atlas views">
       <a href="#subnet" onclick="document.querySelector('h1').textContent='IPv6 subnet risk'">Class C</a>
-      <a href="#overview" onclick="document.querySelector('h1').textContent='Overview';document.querySelector('.view-page').append(Object.assign(document.createElement('dl'),{className:'fact-list',textContent:'Overview fact'}))">Overview</a>
-    </nav><section class="view-page"><h1>Overview</h1><section class="subnet-summary">Subnet summary</section></section>`)
+      <a href="#overview" onclick="document.querySelector('h1').textContent='IP details';document.querySelector('.view-page').append(Object.assign(document.createElement('dl'),{className:'fact-list',textContent:'Overview fact'}))">Overview</a>
+    </nav><section class="view-page"><h1>IP details</h1><section class="subnet-summary">Subnet summary</section></section>`)
     await visitOwner(page,'Class C','.subnet-summary',{heading:'IPv6 subnet risk'})
     await assert.rejects(visitOwner(page,'Overview','.fact-list'),/duplicated another canonical fact owner/)
   } finally {await page.close()}

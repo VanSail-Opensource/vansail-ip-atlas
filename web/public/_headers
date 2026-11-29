@@ -1,5 +1,5 @@
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://api4.ipify.org https://api6.ipify.org https://api.ipquery.io https://proxycheck.io https://iplocate.io https://ipfastcheck.com https://ipwho.is https://api.ffraud.com https://api.layer3intel.com https://myrealip.com https://api.greynoise.io https://www.nodeseek.com https://www.chatgpt.com https://chatgpt.com https://www.cloudflare.com https://1.1.1.1 https://any.pops.fastly-analytics.com https://djlzvy5xcvhxt.cloudfront.net https://cdn.jsdelivr.net https://akamai-cdn.perfops.io https://test.b-cdn.net https://*.u.fastly-analytics.com https://*.dns4.browserleaks.net https://*.dns6.browserleaks.net; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()

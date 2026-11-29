@@ -221,7 +221,7 @@ test('visible intermediate names come only from bounded K8 identity reads from t
     requests.length = 0
     await assert.rejects(reader.graphNames([15169], '0'.repeat(64)), /release_changed/)
     await assert.rejects(reader.graphNames([15169, 15169], lookup.releaseId), /invalid_input/)
-    await assert.rejects(reader.graphNames(Array.from({ length: 24 }, (_, index) => 15169 + index), lookup.releaseId), /invalid_input/)
+    await assert.rejects(reader.graphNames(Array.from({ length: 25 }, (_, index) => 15169 + index), lookup.releaseId), /invalid_input/)
     await assert.rejects(reader.graphNames(new Array<number>(1), lookup.releaseId), /invalid_input/)
     await assert.rejects(reader.graphNames([64512], lookup.releaseId), /invalid_input/)
     await assert.rejects(reader.graphNames([15169], lookup.releaseId, AbortSignal.abort()), /[Aa]bort/)
@@ -230,4 +230,12 @@ test('visible intermediate names come only from bounded K8 identity reads from t
     assert(requests.every(kind => kind === 8 || kind === 14))
     assert.deepEqual(lookup.asns.map(row => row.asn), [13335])
   } finally { reader.clear() }
+})
+
+import { missingGraphNames } from '../app/lib/bgpGraphPresentation.ts'
+
+test('requests the origin and unnamed IPv4 route nodes, including entries with an empty identity', () => {
+  const ids = new Map<number, string | undefined>([[13335, undefined], [15169, 'Google']])
+  assert.deepEqual(missingGraphNames([13335, 6453, 15169, 6453], ids), [13335, 6453])
+  assert.equal(missingGraphNames(Array.from({ length: 24 }, (_, i) => i + 1), new Map()).length, 24)
 })

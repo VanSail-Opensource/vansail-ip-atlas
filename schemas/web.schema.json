@@ -132,17 +132,83 @@
               "properties": {
                 "purpose": {
                   "type": "string",
-                  "const": "centered-ip-asn-hero"
+                  "const": "network-overview"
                 },
                 "owner_of": {
                   "type": "array",
                   "const": [
-                    "search"
+                    "search",
+                    "public_ipv4_ipv6",
+                    "live_risk_mark",
+                    "webrtc_and_dns",
+                    "split_routing_and_latency"
                   ]
                 }
               },
               "required": [
                 "purpose",
+                "owner_of"
+              ]
+            },
+            "/asn": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "owner_of": {
+                  "type": "array",
+                  "const": [
+                    "asn_lookup_entry"
+                  ]
+                }
+              },
+              "required": [
+                "owner_of"
+              ]
+            },
+            "/details": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "owner_of": {
+                  "type": "array",
+                  "const": [
+                    "ip_lookup_entry"
+                  ]
+                }
+              },
+              "required": [
+                "owner_of"
+              ]
+            },
+            "/cdn": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "owner_of": {
+                  "type": "array",
+                  "const": [
+                    "cloudflare_trace",
+                    "cdn_edge_probes"
+                  ]
+                }
+              },
+              "required": [
+                "owner_of"
+              ]
+            },
+            "/environment": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "owner_of": {
+                  "type": "array",
+                  "const": [
+                    "local_browser_fingerprint",
+                    "browser_environment"
+                  ]
+                }
+              },
+              "required": [
                 "owner_of"
               ]
             },
@@ -241,6 +307,10 @@
           },
           "required": [
             "/ip",
+            "/asn",
+            "/details",
+            "/cdn",
+            "/environment",
             "/ip/overview",
             "/ip/quality",
             "/ip/class-c",
@@ -388,8 +458,7 @@
         "component_system": {
           "type": "array",
           "const": [
-            "nuxt-ui",
-            "shadcn-vue"
+            "nuxt-ui"
           ]
         },
         "component_selection": {
@@ -399,14 +468,13 @@
         "theme": {
           "type": "array",
           "const": [
-            "light",
             "dark",
-            "system"
+            "light"
           ]
         },
         "aesthetic": {
           "type": "string",
-          "const": "liquid-glass-edge-lighting"
+          "const": "dark-instrument-panels"
         },
         "edge_lighting": {
           "type": "object",
@@ -418,7 +486,7 @@
             },
             "method": {
               "type": "string",
-              "const": "conic-gradient-masked-border"
+              "const": "masked-linear-edge"
             },
             "thin_px": {
               "type": "integer",
@@ -453,11 +521,11 @@
         },
         "blur_px_max": {
           "type": "integer",
-          "const": 24
+          "const": 0
         },
         "translucent_surfaces": {
           "type": "boolean",
-          "const": true
+          "const": false
         },
         "avoid_glass_on_dense_graph_labels": {
           "type": "boolean",
@@ -466,8 +534,8 @@
         "layout": {
           "type": "array",
           "const": [
-            "large-negative-space",
-            "low-density",
+            "desktop-sidebar",
+            "mobile-dock",
             "progressive-disclosure",
             "stacked-panels"
           ]
@@ -511,11 +579,11 @@
       "properties": {
         "framework": {
           "type": "string",
-          "const": "motion-v"
+          "const": "css"
         },
         "nuxt_module": {
           "type": "string",
-          "const": "motion-v/nuxt"
+          "const": "none"
         },
         "interaction_driven": {
           "type": "boolean",
@@ -853,7 +921,7 @@
       "properties": {
         "only_external_origin": {
           "type": "string",
-          "const": "none"
+          "const": "explicit-browser-diagnostics"
         },
         "analytics": {
           "type": "boolean",
@@ -877,7 +945,7 @@
         },
         "csp": {
           "type": "string",
-          "const": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests"
+          "const": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://api4.ipify.org https://api6.ipify.org https://api.ipquery.io https://proxycheck.io https://iplocate.io https://ipfastcheck.com https://ipwho.is https://api.ffraud.com https://api.layer3intel.com https://myrealip.com https://api.greynoise.io https://www.nodeseek.com https://www.chatgpt.com https://chatgpt.com https://www.cloudflare.com https://1.1.1.1 https://any.pops.fastly-analytics.com https://djlzvy5xcvhxt.cloudfront.net https://cdn.jsdelivr.net https://akamai-cdn.perfops.io https://test.b-cdn.net https://*.u.fastly-analytics.com https://*.dns4.browserleaks.net https://*.dns6.browserleaks.net; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests"
         },
         "x_content_type_options": {
           "type": "string",
@@ -984,7 +1052,7 @@
         },
         "max_inflight_objects": {
           "type": "integer",
-          "const": 1
+          "const": 3
         },
         "decoded_cache_mib": {
           "type": "integer",
@@ -1237,7 +1305,7 @@
     },
     "contract_revision": {
       "type": "integer",
-      "const": 4
+      "const": 5
     },
     "dataset_credits": {
       "type": "object",

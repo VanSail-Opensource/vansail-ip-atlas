@@ -887,3 +887,26 @@ test('v2 authenticates the complete ordered release directory and resolves only 
   const v1=read(1,[owner],null)
   try {await v1.reader.verifyReferences(shard(),owner);assert.equal(v1.stats.targets,8);assert.equal(v1.stats.leaves,0)} finally {v1.reader.clear()}
 })
+
+test('an overview overlaps independent fact reads without exceeding the small shard batch size', async () => {
+  const factPaths = new Set(golden.objects.filter(row => [2, 3, 4, 5].includes(row.info.kind))
+    .map(row => `/_atlas/objects/${row.info.sha256}.via3`))
+  let inFlight = 0, maximum = 0
+  const reader = new AtlasReader(async (path, options) => {
+    if (!factPaths.has(path)) return response(path, options)
+    const before = ++inFlight
+    maximum = Math.max(maximum, before)
+    try {
+      await new Promise(resolve => setTimeout(resolve, 8))
+      return await response(path, options)
+    } finally { inFlight-- }
+  }, () => golden.clock)
+  try {
+    const entry = golden.vectors.find(row => row.answer.kind === 'ip' && row.answer.geo && row.answer.network)
+    assert(entry)
+    const view = await reader.overview(entry.q)
+    assert.deepEqual(view.geo, entry.answer.geo)
+    assert.deepEqual(view.network, entry.answer.network)
+    assert(maximum >= 2 && maximum <= 3, `Expected a bounded overlap, observed ${maximum} reads`)
+  } finally { reader.clear() }
+})

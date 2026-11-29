@@ -71,6 +71,22 @@ try {
     await page.getByRole('alert').waitFor()
     assert.equal(dataRequests, 0); page.off('request', count)
   })
+  await test('a lookup from a scrolled phone starts the new view at the top', async () => {
+    await resize(page, { width: 320, height: 844 })
+    try {
+      await page.goto(`${base}/ip/`, { waitUntil: 'networkidle' })
+      await page.evaluate(() => scrollTo(0, 160))
+      assert((await page.evaluate(() => scrollY)) > 0)
+      await page.getByRole('textbox', { name: 'IP address or ASN' }).fill('203.0.113.1')
+      const submit = page.getByRole('button', { name: 'Look up address' })
+      await submit.evaluate(button => {
+        button.form.addEventListener('submit', () => { window.__lookupStartScroll = scrollY }, { once: true })
+      })
+      await submit.click()
+      assert.equal(await page.evaluate(() => window.__lookupStartScroll), 0)
+      await page.getByRole('heading', { name: 'IP details', exact: true }).waitFor()
+    } finally { await resize(page, { width: 1280, height: 900 }) }
+  })
   await test('hero is visible in prerendered HTML before JavaScript', async () => {
     const isolated = await browser.newContext({ javaScriptEnabled: false })
     try {
@@ -86,13 +102,31 @@ try {
     for (const theme of ['light', 'dark']) {
       const isolated = await browser.newContext({ viewport: { width: 320, height: 844 }, deviceScaleFactor: 2,
         colorScheme: theme, reducedMotion: 'no-preference', serviceWorkers: 'block' })
+      let finishDetection
+      const pendingDetection = new Promise(resolve => { finishDetection = resolve })
       try {
         await isolated.addInitScript(theme => localStorage.setItem('nuxt-color-mode', theme), theme)
-        await isolated.route('**/*', route => isDetection(route.request()) ? offlineDetection(route) : new URL(route.request().url()).origin === new URL(base).origin
-          ? route.continue() : route.abort('blockedbyclient'))
+        await isolated.route('**/*', async route => {
+          if (isDetection(route.request())) {
+            await pendingDetection
+            return offlineDetection(route)
+          }
+          return new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort('blockedbyclient')
+        })
         const hero = await isolated.newPage()
-        await hero.goto(`${base}/ip/`, { waitUntil: 'networkidle' })
+        await hero.goto(`${base}/ip/`)
         await hero.waitForFunction(theme => document.documentElement.classList.contains(theme), theme)
+        const families = hero.getByRole('group', { name: 'Public IP versions', exact: true })
+        const familyPositions = () => families.getByRole('button').evaluateAll(buttons => buttons.map(button => {
+          const { x, y, width, height } = button.getBoundingClientRect()
+          return [x, y, width, height]
+        }))
+        await families.getByRole('button', { name: 'IPv6 Pending', exact: true }).waitFor()
+        const pending = await familyPositions()
+        finishDetection()
+        await families.getByRole('button', { name: 'IPv6 Not detected', exact: true }).waitFor()
+        assert.deepEqual(await familyPositions(), pending, 'Detection status must not reflow the narrow dual-stack controls')
+        await hero.waitForLoadState('networkidle')
         const text = hero.getByRole('heading', { level: 1 })
         assert(await text.isVisible())
         assert(await hero.getByRole('textbox', { name: 'IP address or ASN' }).isVisible())
@@ -114,7 +148,7 @@ try {
         const wideAudit = await auditAccessibility(hero, axeSource)
         assert.deepEqual(wideAudit.violations, [])
         assert.deepEqual(wideAudit.incomplete, [])
-      } finally { await isolated.close() }
+      } finally { finishDetection(); await isolated.close() }
     }
   })
   await test('global dataset credits stay release scoped and reveal no synthetic data associations', async () => {
@@ -215,7 +249,8 @@ try {
     const index = canonical({ format_version: 1, current_release_id: releaseId, releases: [{ release_id: releaseId, credits_path: creditPath, credits_sha256: hash }] })
     for (const [view, corruption] of [['quality', 'none'], ['quality', 'document'], ['class-c', 'logo'], ['class-c', 'none']]) {
       const selector = view === 'quality' ? '.quality-layout' : '.class-layout'
-      const isolated = await browser.newContext({ serviceWorkers: 'block' })
+      const viewport = view === 'quality' ? { width: 1280, height: 900 } : { width: 390, height: 844 }
+      const isolated = await browser.newContext({ serviceWorkers: 'block', viewport })
       // Advance only the page's periodic refresh while the authenticated
       // credit response is still held. Worker clocks and lease checks run
       // normally, and the original foreground request must remain alive.
@@ -239,6 +274,8 @@ try {
         await Promise.race([started, new Promise((_, reject) => setTimeout(() => reject(new Error('Credit verification did not start')), 20000))])
         assert(await creditPage.getByRole('status').isVisible())
         assert.equal(await creditPage.locator(selector).count(), 0, 'Production facts must wait for credit integrity')
+        const footerClearance = () => creditPage.getByRole('contentinfo').evaluate(footer => footer.getBoundingClientRect().top - innerHeight)
+        assert((await footerClearance()) >= -1, 'A pending lookup must not bring the shared footer into the workspace')
         await creditPage.evaluate(() => {
           if (typeof window.__atlasRefresh !== 'function') throw new Error('Periodic refresh was not registered')
           window.__atlasRefresh()
@@ -250,6 +287,7 @@ try {
         } else {
           await creditPage.locator(selector).waitFor()
           const visible = creditPage.getByTestId('visible-dataset-credits')
+          assert((await footerClearance()) >= -1, 'Adding verified facts and credit notices must keep the footer below the workspace')
           assert.equal(creditRequests, 1, 'A periodic refresh must not restart an in-flight foreground verification')
           assert.equal(await visible.getAttribute('role'), 'group')
           assert(await visible.isVisible())

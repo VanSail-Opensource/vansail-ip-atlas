@@ -263,7 +263,52 @@ try {
         }
       } finally { releaseCredit(); await isolated.close() }
     }
-    report.production_credit_fixture = { scope: 'isolated-intercept-only-not-candidate-data', delayed_facts: true, corrupted_document_rejected: true, corrupted_logo_rejected: true, class_c_waits_for_credits: true, visible_collapsed_credit: true }
+    for (const corruption of ['none', 'document']) {
+      const isolated = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce' })
+      let releaseCredit, requested
+      const delay = new Promise(resolve => { releaseCredit = resolve }), started = new Promise(resolve => { requested = resolve })
+      try {
+        await isolated.route('**/*', route => {
+          const request = route.request(), url = new URL(request.url())
+          if (isDetection(request) && url.hostname === 'api4.ipify.org')
+            return route.fulfill({ json: { ip: '203.0.113.1' }, headers: { 'access-control-allow-origin': '*' } })
+          return url.origin === new URL(base).origin ? route.continue() : offlineDetection(route)
+        })
+        await isolated.route('**/_atlas/current.json', route => route.fulfill({ contentType: 'application/json', body: mockPointer }))
+        await isolated.route(`**/_atlas/releases/${releaseId}/manifest.json`, route => route.fulfill({ contentType: 'application/json', body: manifest }))
+        await isolated.route('**/dataset-credits.json', route => route.fulfill({ contentType: 'application/json', body: index }))
+        await isolated.route(`**${creditPath}`, async route => {
+          requested()
+          await delay
+          await route.fulfill({ contentType: 'application/json', body: corruption === 'document' ? '{}' : document })
+        })
+        await isolated.route(`**${logo.path}`, route => route.fulfill({ contentType: 'image/png', body: Buffer.from(logoFixture.base64, 'base64') }))
+        const overview = await isolated.newPage()
+        await overview.goto(`${base}/ip/`)
+        let timeout
+        try {
+          await Promise.race([started, new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('Overview credit verification did not start')), 20_000) })])
+        } finally { clearTimeout(timeout) }
+        const score = overview.locator('.dial-readout strong'), visible = overview.getByTestId('visible-dataset-credits')
+        assert.equal(await score.textContent(), '—')
+        assert.equal(await visible.count(), 0)
+        releaseCredit()
+        await overview.waitForFunction(() => !document.querySelector('button[aria-label="Refresh IP"]')?.disabled)
+        if (corruption === 'document') {
+          assert.equal(await score.textContent(), '—')
+          assert.equal(await visible.count(), 0)
+        } else {
+          assert.match(await score.textContent(), /^(?:<1|[0-9]+)$/)
+          assert(await visible.isVisible(), 'Overview risk must show the release-bound publisher credit automatically')
+          assert.equal(await visible.locator('a').getAttribute('href'), entry.url)
+          const details = overview.getByTestId('dataset-credits')
+          assert(await details.evaluate(node => node.open))
+          await details.locator('summary').click()
+          assert(await visible.isVisible())
+        }
+      } finally { releaseCredit(); await isolated.close() }
+    }
+    report.production_credit_fixture = { scope: 'isolated-intercept-only-not-candidate-data', delayed_facts: true, corrupted_document_rejected: true, corrupted_logo_rejected: true, class_c_waits_for_credits: true, overview_waits_for_credits: true, visible_collapsed_credit: true }
   })
   await test('global credit renderer escapes notices and exposes safe keyboard-accessible links', async () => {
     // An isolated HTTP mock exercises a nonempty legal display. It is never

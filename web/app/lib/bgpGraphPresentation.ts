@@ -8,10 +8,17 @@ export const graphRelationshipLegend = [
 
 export type GraphIdentity = { asn: number; name: string | null; organization: string | null }
 export type GraphNodeName = { asn: number; label: string }
-export const maxAdditionalGraphNames = 23 // At most 24 visible nodes, including the already looked-up origin.
+export const maxAdditionalGraphNames = 24 // The origin can also be missing a display name.
+
+export function missingGraphNames(asns: readonly number[], identities: ReadonlyMap<number, string | undefined>): number[] {
+  return [...new Set(asns)].filter(asn => !identities.get(asn)).slice(0, maxAdditionalGraphNames)
+}
 
 export function graphIdentityName(identity?: GraphIdentity): string | undefined {
-  return identity?.name?.trim() || identity?.organization?.trim() || undefined
+  if (!identity) return undefined
+  const name = identity.name?.trim(), organization = identity.organization?.trim()
+  const bareASN = new RegExp(`^(?:AS\\s*)?${identity.asn}$`, 'i')
+  return (name && !bareASN.test(name) ? name : undefined) || (organization && !bareASN.test(organization) ? organization : undefined)
 }
 
 // Layout remains fixed. Exports use the HTML label's available space too, but

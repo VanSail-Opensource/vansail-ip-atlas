@@ -32,6 +32,7 @@ export default defineNuxtConfig({
   css: ['~/assets/main.css'],
   devtools: { enabled: false },
   telemetry: false,
+  colorMode: { preference: 'dark', fallback: 'dark' },
   ui: { fonts: false, theme: { colors: ['primary', 'error'] }, experimental: { componentDetection: true } },
   icon: { provider: 'none' },
   app: {
@@ -39,7 +40,7 @@ export default defineNuxtConfig({
       title: 'VanSail IP Atlas',
       htmlAttrs: { lang: 'en' },
       meta: [
-        { name: 'description', content: 'IP and network intelligence. A static atlas with private, local lookups.' },
+        { name: 'description', content: 'IP and network intelligence. Inspect your public address, browser, and network routes.' },
         { name: 'referrer', content: 'no-referrer' },
         { name: 'color-scheme', content: 'light dark' },
       ],
@@ -48,7 +49,7 @@ export default defineNuxtConfig({
   },
   nitro: {
     preset: 'static',
-    prerender: { routes: ['/ip', '/ip/overview', '/ip/quality', '/ip/class-c', '/ip/bgp', '/ip/asn'] },
+    prerender: { routes: ['/ip', '/asn', '/details', '/cdn', '/environment', '/ip/overview', '/ip/quality', '/ip/class-c', '/ip/bgp', '/ip/asn'] },
   },
   sourcemap: false,
   vite: { plugins: [softwareAudit.client], worker: { plugins: softwareAudit.workers }, build: { target: 'chrome156', modulePreload: { polyfill: false } } },

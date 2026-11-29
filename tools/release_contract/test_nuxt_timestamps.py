@@ -60,3 +60,15 @@ class NuxtTimestampTests(unittest.TestCase):
                 canonicalize_operational_times(root, 1794096000)
                 outputs.append({path.relative_to(root).as_posix(): path.read_bytes() for path in root.rglob("*") if path.is_file()})
         self.assertEqual(outputs[0], outputs[1])
+
+    def test_diagnostic_routes_are_recognized_but_unrelated_payloads_are_not(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for route in ('cdn', 'environment', 'asn', 'details'):
+                (root / route).mkdir()
+                (root / route / '_payload.json').write_text('[{"prerenderedAt":1},123]', encoding='utf-8')
+            self.assertEqual(canonicalize_operational_times(root, 123), 4)
+            (root / 'unrelated').mkdir()
+            (root / 'unrelated/_payload.json').write_text('[{"prerenderedAt":1},123]', encoding='utf-8')
+            with self.assertRaisesRegex(ContractError, 'unexpected framework payload location'):
+                canonicalize_operational_times(root, 123)

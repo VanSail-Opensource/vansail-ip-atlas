@@ -6,7 +6,9 @@ export async function waitForAtlasView(page) {
   await page.locator('.view-page > .status-panel[role=status]').waitFor({state:'hidden'})
 }
 
-export async function visitOwner(page,name,ready,{synthetic=false,heading=name==='ASN'?'Autonomous systems':name}={}) {
+const ownerHeadings={Overview:'IP details',ASN:'ASN explorer'}
+
+export async function visitOwner(page,name,ready,{synthetic=false,heading=ownerHeadings[name]??name}={}) {
   await page.getByRole('navigation',{name:'Atlas views'}).getByRole('link',{name,exact:true}).click()
   await page.getByRole('heading',{name:heading,exact:true,level:1}).waitFor()
   await waitForAtlasView(page);await page.locator(ready).waitFor()
@@ -16,11 +18,13 @@ export async function visitOwner(page,name,ready,{synthetic=false,heading=name==
 }
 
 export async function submitLookup(page,q,{releaseId,synthetic=false}) {
-  await page.evaluate(()=>{window.__atlasLastLookup=null})
   await page.getByRole('textbox',{name:'IP address or ASN'}).fill(q)
   await page.getByRole('button',{name:'Look up address'}).click()
-  await page.waitForFunction(({q,releaseId,synthetic})=>window.__atlasLastLookup?.q===q&&window.__atlasLastLookup.releaseId===releaseId&&window.__atlasLastLookup.synthetic===synthetic,{q,releaseId,synthetic})
-  await page.getByRole('heading',{name:isIP(q)?'Overview':'Autonomous systems',exact:true,level:1}).waitFor()
+  await page.waitForFunction(({q,releaseId})=>{
+    const view=document.querySelector('.view-page')
+    return view?.dataset.verifiedQuery===q&&view.dataset.releaseId===releaseId
+  },{q,releaseId})
+  await page.getByRole('heading',{name:ownerHeadings[isIP(q)?'Overview':'ASN'],exact:true,level:1}).waitFor()
   await waitForAtlasView(page)
   if(await page.getByRole('alert').count()||Boolean(await page.locator('.demo-label').count())!==synthetic)throw new Error('Query did not render its verified release')
 }

@@ -1,5 +1,6 @@
 // Real candidate populations and separately scoped component capacity evidence.
 import { chromium, errors as playwrightErrors } from 'playwright'
+import { isDetection, offlineDetection } from './browser-diagnostics-fixtures.mjs'
 import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
@@ -138,6 +139,7 @@ async function newSample(width,theme,{componentFixture=false,measureColdPayload=
   const mobile=width<1000
   const context=await browser.newContext({viewport:{width,height:mobile?844:900},deviceScaleFactor:mobile?2:1,colorScheme:theme,reducedMotion:'no-preference',serviceWorkers:'block'})
   await context.route('**/*',route=>{
+    if (isDetection(route.request())) return offlineDetection(route)
     const url=new URL(route.request().url())
     if(url.origin===base.origin)return route.continue()
     recordError('Unexpected external request origin','unexpected-request');return route.abort('blockedbyclient')
@@ -146,7 +148,7 @@ async function newSample(width,theme,{componentFixture=false,measureColdPayload=
     localStorage.setItem('nuxt-color-mode',theme)
     const NativeWorker=window.Worker
     window.__atlasWorkers=[];window.__atlasWorkerURLs=[]
-    window.Worker=class extends NativeWorker{constructor(...args){super(...args);window.__atlasWorkers.push(this);window.__atlasWorkerURLs.push(String(args[0]));this.addEventListener('message',event=>{const a=event.data.answer;if(a?.q&&a?.releaseId)window.__atlasLastLookup={q:a.q,releaseId:a.releaseId,synthetic:a.synthetic}})}}
+    window.Worker=class extends NativeWorker{constructor(...args){super(...args);window.__atlasWorkers.push(this);window.__atlasWorkerURLs.push(String(args[0]))}}
     const state=window.__atlasProduction={lcp_ms:null,cls:0,interactions:{},trusted_inputs:0,event_supported:PerformanceObserver.supportedEntryTypes.includes('event'),lcp_supported:PerformanceObserver.supportedEntryTypes.includes('largest-contentful-paint'),cls_supported:PerformanceObserver.supportedEntryTypes.includes('layout-shift')}
     for(const event of ['keydown','pointerdown','wheel'])addEventListener(event,e=>{if(e.isTrusted)state.trusted_inputs++},{capture:true,passive:true})
     if(state.lcp_supported)new PerformanceObserver(list=>{for(const e of list.getEntries())state.lcp_ms=e.startTime}).observe({type:'largest-contentful-paint',buffered:true})
@@ -415,7 +417,7 @@ async function measureQueries() {
   if(ipQueries.length<100)throw new BrowserContractFailure('Cold payload corpus needs at least100 real IP queries')
   for(let index=0;index<100;index++){
     const s=await newSample(390,'light',{measureColdPayload:true}),query=ipQueries[Math.floor(index*ipQueries.length/100)]
-    try{await s.page.goto(new URL(`/ip/overview/?q=${encodeURIComponent(query.q)}`,base).href,{waitUntil:'networkidle'});await s.page.getByRole('heading',{name:'Overview',exact:true}).waitFor();await waitForAtlasView(s.page);await overviewFacts(s.page);if(await s.page.getByRole('alert').count())throw new BrowserContractFailure('Cold lookup failed');await s.settle();if(s.atlas.length<2)throw new BrowserContractFailure('Cold lookup did not fetch required controls');report.cold_queries.push({sample:index+1,stratum:query.stratum,atlas_body_bytes:s.atlas.reduce((sum,x)=>sum+x.body_bytes,0),responses:s.atlas})}finally{await s.context.close()}
+    try{await s.page.goto(new URL(`/ip/overview/?q=${encodeURIComponent(query.q)}`,base).href,{waitUntil:'networkidle'});await s.page.getByRole('heading',{name:'IP details',exact:true}).waitFor();await waitForAtlasView(s.page);await overviewFacts(s.page);if(await s.page.getByRole('alert').count())throw new BrowserContractFailure('Cold lookup failed');await s.settle();if(s.atlas.length<2)throw new BrowserContractFailure('Cold lookup did not fetch required controls');report.cold_queries.push({sample:index+1,stratum:query.stratum,atlas_body_bytes:s.atlas.reduce((sum,x)=>sum+x.body_bytes,0),responses:s.atlas})}finally{await s.context.close()}
   }
   diagnostics.mark('hot-queries')
   for(let index=1;index<=3;index++){

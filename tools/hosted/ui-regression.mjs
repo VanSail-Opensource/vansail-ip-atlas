@@ -5,11 +5,18 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { auditAccessibility } from './browser-accessibility.mjs'
+import { isDetection, offlineDetection, installDiagnosticsFixtures } from './browser-diagnostics-fixtures.mjs'
+const isDetectionURL = /https:\/\/api[46]\.ipify\.org\/\?format=json$/
 const base = process.env.ATLAS_PREVIEW_URL ?? 'http://127.0.0.1:4173'
 const candidate = JSON.parse(await readFile(new URL('../../reports/static-candidate.json', import.meta.url), 'utf8'))
 if (candidate.status !== 'passed' || !/^[0-9a-f]{64}$/.test(candidate.candidate_bundle_sha256) || !/^[0-9a-f]{64}$/.test(candidate.release_id))
   throw new Error('A verified prepared static candidate is required before browser regression')
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
+async function resize(page, size) {
+  await page.setViewportSize(size)
+  // Let viewport styles paint, including in cases that pause the page clock.
+  await new Promise(resolve => setTimeout(resolve, 50))
+}
 const report = { mode: base.includes('127.0.0.1') ? 'local-synthetic' : 'hosted-preview', browser: browser.version(), node: process.versions.node, url: base,
   candidate_bundle_sha256: candidate.candidate_bundle_sha256, release_id: candidate.release_id, tests: [], network: [], errors: [] }
 await mkdir(new URL('../../reports/', import.meta.url), { recursive: true })
@@ -20,9 +27,9 @@ try {
   page.on('pageerror', error => report.errors.push(error.message))
   context.on('request', request => {
     const url = new URL(request.url())
-    if (url.origin !== new URL(base).origin && url.protocol !== 'data:') report.network.push(url.origin)
+    if (url.origin !== new URL(base).origin && url.protocol !== 'data:' && !isDetection(request)) report.network.push(url.origin)
   })
-  await context.route('**/*', route => new URL(route.request().url()).origin === new URL(base).origin
+  await context.route('**/*', route => isDetection(route.request()) ? offlineDetection(route) : new URL(route.request().url()).origin === new URL(base).origin
     ? route.continue() : route.abort('blockedbyclient'))
   async function test(name, fn) {
     try { await fn(); report.tests.push({ name, status: 'passed' }) }
@@ -80,7 +87,7 @@ try {
         colorScheme: theme, reducedMotion: 'no-preference', serviceWorkers: 'block' })
       try {
         await isolated.addInitScript(theme => localStorage.setItem('nuxt-color-mode', theme), theme)
-        await isolated.route('**/*', route => new URL(route.request().url()).origin === new URL(base).origin
+        await isolated.route('**/*', route => isDetection(route.request()) ? offlineDetection(route) : new URL(route.request().url()).origin === new URL(base).origin
           ? route.continue() : route.abort('blockedbyclient'))
         const hero = await isolated.newPage()
         await hero.goto(`${base}/ip/`, { waitUntil: 'networkidle' })
@@ -100,9 +107,12 @@ try {
           assert.deepEqual(audit.incomplete, [])
         }
         await hero.locator('.hero-inner').evaluate(node => node.style.removeProperty('font-family'))
-        await hero.setViewportSize({ width: 390, height: 844 })
+        await resize(hero, { width: 390, height: 844 })
         await ornament.waitFor()
         assert(await text.isVisible())
+        const wideAudit = await auditAccessibility(hero, axeSource)
+        assert.deepEqual(wideAudit.violations, [])
+        assert.deepEqual(wideAudit.incomplete, [])
       } finally { await isolated.close() }
     }
   })
@@ -111,7 +121,7 @@ try {
     const creditRequests = [], external = [], atlasRequests = []
     isolated.on('request', request => {
       const url = new URL(request.url())
-      if (url.origin !== new URL(base).origin && url.protocol !== 'data:') external.push(url.origin)
+      if (url.origin !== new URL(base).origin && url.protocol !== 'data:' && !isDetection(request)) external.push(url.origin)
       if (url.pathname.startsWith('/_atlas/')) atlasRequests.push(url.pathname)
       if (url.pathname === '/dataset-credits.json' || /^\/_atlas\/credits\/[0-9a-f]{64}\.json$/.test(url.pathname)) {
         creditRequests.push(url.pathname)
@@ -121,6 +131,7 @@ try {
       }
     })
     try {
+      await isolated.route(isDetectionURL, offlineDetection)
       const creditsPage = await isolated.newPage()
       creditsPage.on('pageerror', error => report.errors.push(error.message))
       await creditsPage.goto(`${base}/ip/`)
@@ -267,10 +278,11 @@ try {
     const index = canonical({ format_version: 1, current_release_id: report.release_id,
       releases: [{ release_id: report.release_id, credits_path: path, credits_sha256: hash }] })
     const external = []
-    isolated.on('request', request => { if (new URL(request.url()).origin !== new URL(base).origin) external.push(request.url()) })
+    isolated.on('request', request => { if (new URL(request.url()).origin !== new URL(base).origin && !isDetection(request)) external.push(request.url()) })
     try {
       await isolated.route('**/dataset-credits.json', route => route.fulfill({ contentType: 'application/json', body: index }))
       await isolated.route(`**${path}`, route => route.fulfill({ contentType: 'application/json', body }))
+      await isolated.route(isDetectionURL, offlineDetection)
       const creditPage = await isolated.newPage()
       await creditPage.goto(`${base}/ip/`)
       const details = creditPage.getByTestId('dataset-credits')
@@ -314,7 +326,7 @@ try {
         assert.equal(await page.locator('.map-panel, .map-empty, .geo-map, .leaflet-container').count(), 0)
       }
       for (const width of [320, 390, 1280, 1440]) {
-        await page.setViewportSize({ width, height: 900 })
+        await resize(page, { width, height: 900 })
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `Horizontal overflow on ${view} at ${width}`)
       }
       if (view === 'class-c') {
@@ -341,6 +353,8 @@ try {
         await page.getByRole('button', { name: 'Toggle color theme' }).click()
         await assertGraphSurface()
         await page.getByRole('button', { name: 'Toggle color theme' }).click()
+        await page.locator('.graph-node-label').filter({ hasText: 'Atlas Access' }).waitFor()
+        assert((await page.locator('.graph-node title').allTextContents()).some(title => title.includes('Atlas Transit · AS13335')))
         const svg = page.locator('.bgp-graph svg')
         await svg.focus(); await page.keyboard.press('ArrowRight'); await page.keyboard.press('+')
         await page.getByRole('button', { name: 'Fit', exact: true }).click()
@@ -405,7 +419,7 @@ try {
       await valid.locator('.rpki-expired').waitFor()
       await checkPreserved()
       for (const width of [320, 390, 1280, 1440]) {
-        await snapshot.setViewportSize({ width, height: 900 })
+        await resize(snapshot, { width, height: 900 })
         assert(await snapshot.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `RPKI dates overflow at ${width}`)
       }
       await snapshot.clock.setSystemTime(manifest.valid_until * 1000)
@@ -579,7 +593,7 @@ try {
   await test('24-node graph keeps readable default spacing and exports its full dynamic bounds', async () => {
     const populations = []
     for (const width of [320, 390, 1280, 1440]) {
-      await page.setViewportSize({ width, height: 900 })
+      await resize(page, { width, height: 900 })
       await page.goto(`${base}/ip/bgp/?q=AS424240`)
       await page.locator('.graph-node').nth(23).waitFor()
       const svg = page.locator('.bgp-graph svg')
@@ -616,6 +630,10 @@ try {
       })
       if (scroll.maximum > 1) assert(scroll.reached > 0, 'The readable graph must remain horizontally reachable')
       await page.getByRole('button', { name:'Fit', exact:true }).click()
+      await page.waitForFunction(() => {
+        const graph = document.querySelector('.graph-viewport')
+        return graph && graph.scrollWidth <= graph.clientWidth + 1 && graph.scrollLeft === 0
+      }, undefined, { timeout: 3_000 })
       const fitted = await viewport.evaluate(element => ({ viewport:element.clientWidth, content:element.scrollWidth, scroll:element.scrollLeft }))
       assert(fitted.content <= fitted.viewport + 1 && fitted.scroll === 0, 'Fit must reveal the complete graph width')
       await svg.scrollIntoViewIfNeeded()
@@ -733,13 +751,83 @@ try {
     await page.locator('.demo-label').waitFor()
     await page.getByRole('button', { name: 'Toggle color theme' }).click()
     for (const width of [320, 390, 1280, 1440]) {
-      await page.setViewportSize({ width, height: 900 })
+      await resize(page, { width, height: 900 })
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `Horizontal overflow at ${width}`)
     }
     await page.screenshot({ path: new URL('../../reports/overview-dark.png', import.meta.url).pathname.replace(/^\/(.:\/)/, '$1'), fullPage: true })
     await page.getByRole('button', { name: 'Toggle color theme' }).click()
     await page.goto(`${base}/ip/`)
     await page.screenshot({ path: new URL('../../reports/hero.png', import.meta.url).pathname.replace(/^\/(.:\/)/, '$1'), fullPage: true })
+  })
+  await test('ASN and BGP reuse the verified lookup on navigation', async () => {
+    const isolated = await browser.newContext({ reducedMotion: 'reduce' })
+    try {
+      await isolated.addInitScript(() => {
+        window.atlasLookupJobs = 0
+        const post = Worker.prototype.postMessage
+        Worker.prototype.postMessage = function (message, ...rest) {
+          if (message.action === 'lookup') window.atlasLookupJobs++
+          return post.call(this, message, ...rest)
+        }
+      })
+      const site = await isolated.newPage()
+      await site.goto(`${base}/ip/asn/?q=203.0.113.1`)
+      const verify = async selector => {
+        await site.locator(selector).first().waitFor()
+        assert.equal(await site.locator('.view-page').getAttribute('data-release-id'), report.release_id)
+        assert.equal(await site.locator('.view-page').getAttribute('data-verified-query'), '203.0.113.1')
+      }
+      const nav = site.getByRole('navigation', { name: 'Atlas views' })
+      await verify('.asn-card')
+      await nav.getByRole('link', { name: 'BGP', exact: true }).click()
+      await verify('.bgp-graph')
+      await nav.getByRole('link', { name: 'ASN', exact: true }).click()
+      await verify('.asn-card')
+      assert.equal(await site.evaluate(() => window.atlasLookupJobs), 1)
+    } finally { await isolated.close() }
+  })
+  await test('dual-stack diagnostics and cached navigation tolerate CORS and failure', async () => {
+    const isolated = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block', reducedMotion: 'reduce' })
+    try {
+      const { counts, v4, v6 } = await installDiagnosticsFixtures(isolated, base)
+      const site = await isolated.newPage()
+      site.on('pageerror', error => report.errors.push(error.message))
+      await site.goto(`${base}/ip/`)
+      await site.getByText(v4, { exact: true }).waitFor()
+      await site.locator('.dial-readout').getByText('66', { exact: true }).waitFor()
+      assert.equal(counts.detection, 2)
+      await site.getByRole('button', { name: 'IPv6 Detected' }).click()
+      await site.getByText(v6, { exact: true }).waitFor()
+      await site.locator('.dial-readout').getByText('28', { exact: true }).waitFor()
+      assert.equal(counts.signals, 18)
+      await site.getByRole('button', { name: 'IPv4 Detected' }).click()
+      await site.getByRole('button', { name: 'Run checks' }).click()
+      await site.getByRole('button', { name: /WebRTC Different egress/ }).click()
+      await site.getByRole('button', { name: /DNS resolvers 1 seen/ }).click()
+      await site.getByRole('textbox', { name: 'Expected resolver IPs' }).fill('192.0.2.53')
+      await site.getByRole('button', { name: /DNS resolvers Resolvers match/ }).waitFor()
+      await site.getByRole('row', { name: /ChatGPT.*Different/ }).waitFor()
+      await site.getByRole('navigation', { name: 'Workspace', exact: true }).getByRole('link', { name: 'CDN nodes' }).click()
+      await site.getByText('COLO HKG', { exact: true }).waitFor()
+      await site.getByRole('row', { name: /1\.1\.1\.1.*LAX/ }).waitFor()
+      await site.getByRole('button', { name: 'Other CDNs' }).click()
+      await site.getByRole('row', { name: /CloudFront.*HKG1-P1/ }).waitFor()
+      assert.equal(counts.trace, 5, 'Cloudflare probes are reused across the two pages')
+      assert.equal(counts.edges, 5)
+      const requestsBeforeLocalFingerprint = JSON.stringify(counts)
+      await resize(site, { width: 390, height: 844 })
+      await site.getByRole('navigation', { name: 'Mobile workspace' }).getByRole('link', { name: 'Browser' }).click()
+      await site.getByRole('heading', { name: 'Fingerprint', exact: true }).waitFor()
+      assert.match(await site.locator('.fingerprint-value code').innerText(), /^[0-9a-f]{64}$/)
+      assert.equal(JSON.stringify(counts), requestsBeforeLocalFingerprint)
+      await site.getByRole('navigation', { name: 'Mobile workspace' }).getByRole('link', { name: 'Overview' }).click()
+      await site.getByRole('button', { name: 'Run again' }).waitFor()
+      assert.equal(counts.detection, 2)
+      assert.equal(counts.signals, 18)
+      assert.equal(counts.dns, 3)
+      assert.deepEqual(counts.unexpected, [])
+      assert(await site.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    } finally { await isolated.close() }
   })
   await test('corrupt worker input fails without rendering partial facts', async () => {
     const isolated = await browser.newContext({ serviceWorkers: 'block' })

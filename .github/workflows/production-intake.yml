@@ -3,6 +3,13 @@ name: Atlas authenticated source checkpoint
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'web/**'
+      - 'configs/web.yaml'
+      - 'schemas/web.schema.json'
+      - 'docs/frontend.md'
+      - 'tools/hosted/ui-regression.mjs'
+      - 'tools/hosted/browser-diagnostics-fixtures.mjs'
   workflow_dispatch:
   schedule:
     - cron: '17 * * * *'

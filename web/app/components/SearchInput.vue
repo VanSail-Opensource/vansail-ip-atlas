@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { parseInput } from '~/lib/query'
-const props = defineProps<{ initial?: string; compact?: boolean }>()
+const props = defineProps<{ initial?: string; compact?: boolean; ipRoute?: 'overview' | 'asn' }>()
+const inputID = useId()
 const text = ref(props.initial ?? '')
 const error = ref('')
-watch(() => props.initial, value => { text.value = value ?? '' })
+watch(() => props.initial, value => { text.value = value ?? ''; error.value = '' })
 async function submit() {
   error.value = ''
   try {
     const input = parseInput(text.value)
-    await navigateTo(`/ip/${input.kind === 'asn' ? 'asn' : 'overview'}?q=${encodeURIComponent(input.canonical)}`)
+    await navigateTo(`/ip/${input.kind === 'asn' ? 'asn' : props.ipRoute ?? 'overview'}?q=${encodeURIComponent(input.canonical)}`)
   } catch { error.value = 'Enter a valid IP address or public ASN.' }
 }
 </script>
@@ -17,10 +18,11 @@ async function submit() {
   <form class="search-form" :class="{ compact }" @submit.prevent="submit">
     <div class="edge-glow search-surface" :class="{ 'has-error': error }">
       <span class="edge-accent" aria-hidden="true" />
-      <label class="sr-only" for="atlas-query">IP address or ASN</label>
-      <UInput id="atlas-query" v-model="text" placeholder="IP address or ASN" size="xl" autocomplete="off" autocapitalize="off" spellcheck="false" :aria-invalid="Boolean(error)" :aria-describedby="error ? 'search-error' : undefined" :ui="{ root: 'query-root', base: 'query-input' }" />
-      <UButton type="submit" size="lg" aria-label="Look up address" class="search-submit">Explore <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 12 12 4M4 4h8v8" /></svg></UButton>
+      <AtlasIcon name="search" :size="19" class="search-icon" />
+      <label class="sr-only" :for="inputID">IP address or ASN</label>
+      <input :id="inputID" v-model="text" class="query-input" placeholder="Search an IP or ASN…" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="128" :aria-invalid="Boolean(error)" :aria-describedby="error ? inputID + '-error' : undefined">
+      <UButton type="submit" aria-label="Look up address" class="atlas-button atlas-button--accent search-submit">Look up</UButton>
     </div>
-    <p v-if="error" id="search-error" role="alert" class="inline-error">{{ error }}</p>
+    <p v-if="error" :id="inputID + '-error'" class="inline-error" role="alert">{{ error }}</p>
   </form>
 </template>

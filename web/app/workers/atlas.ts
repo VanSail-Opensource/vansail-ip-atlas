@@ -679,6 +679,7 @@ export class AtlasReader {
   private cache = new Map<string, Shard>()
   private cacheBytes = 0
   private active = new Map<string, Shard>()
+  private objectReads = new Map<string, Promise<Shard>>()
   private activeReserved = new Set<string>()
   private activeBytes = 0
   private routerBytes = 0
@@ -713,7 +714,7 @@ export class AtlasReader {
   private leaseEpoch = 0
   private revalidateController: AbortController | null = null
   constructor(fetcher: typeof fetch = fetch, clock = () => Math.floor(Date.now() / 1000), invalidate: (reason: string) => void = () => {}, leaseClock = () => performance.now() / 1000) { this.fetcher = fetcher.bind(globalThis); this.clock = clock; this.invalidate = invalidate; this.leaseClock = leaseClock }
-  clear(): void { this.components.clear(); this.components = this.newComponents(); this.querySources.clear(); this.querySourceBytes = 0; for (const entry of this.residents.values()) if (entry.shard) releaseDecoded(entry.shard.sections); this.cache.clear(); this.cacheBytes = 0; this.active.clear(); this.activeReserved.clear(); this.activeBytes = 0; this.routerBytes = 0; this.residents.clear(); this.residentBytes = 0; this.manifest = null; this.index = null; this.indexHash = undefined; this.verifiedSchemas = new VerifiedShardSchemas(); this.router = null; this.inventory.clear(); this.pointerHash = ''; this.pointerCheckedAt = -Infinity; this.leaseEpoch++; this.revalidateController?.abort(); if (this.expiryTimer) clearTimeout(this.expiryTimer); if (this.leaseTimer) clearTimeout(this.leaseTimer); if (this.revalidateTimer) clearTimeout(this.revalidateTimer) }
+  clear(): void { this.components.clear(); this.components = this.newComponents(); this.querySources.clear(); this.querySourceBytes = 0; for (const entry of this.residents.values()) if (entry.shard) releaseDecoded(entry.shard.sections); this.cache.clear(); this.cacheBytes = 0; this.active.clear(); this.objectReads.clear(); this.activeReserved.clear(); this.activeBytes = 0; this.routerBytes = 0; this.residents.clear(); this.residentBytes = 0; this.manifest = null; this.index = null; this.indexHash = undefined; this.verifiedSchemas = new VerifiedShardSchemas(); this.router = null; this.inventory.clear(); this.pointerHash = ''; this.pointerCheckedAt = -Infinity; this.leaseEpoch++; this.revalidateController?.abort(); if (this.expiryTimer) clearTimeout(this.expiryTimer); if (this.leaseTimer) clearTimeout(this.leaseTimer); if (this.revalidateTimer) clearTimeout(this.revalidateTimer) }
   private releaseResident(key: string): void { const entry = this.residents.get(key); if (entry && !entry.query && !entry.cache && !entry.router) { if (entry.shard) releaseDecoded(entry.shard.sections); this.residentBytes -= entry.size; this.residents.delete(key) } }
   private endQuery(): void { this.querySources.clear(); this.querySourceBytes = 0; this.components.endQuery(); for (const key of this.activeReserved) { const entry = this.residents.get(key); if (entry) { entry.query = false; this.releaseResident(key) } }; this.active.clear(); this.activeReserved.clear(); this.activeBytes = 0 }
   private beginQuery(): void {
@@ -870,6 +871,15 @@ export class AtlasReader {
     const active = this.active.get(key); if (active) return active
     const cached = this.cache.get(key)
     if (cached) { this.admit(key, this.shardBytes(cached)); this.active.set(key, cached); if (this.cache.has(key)) { this.cache.delete(key); this.cache.set(key, cached) }; return cached }
+    const pending = this.objectReads.get(key)
+    if (pending) return pending
+    const request = this.loadObject(key, signal)
+    this.objectReads.set(key, request)
+    try { return await request } finally {
+      if (this.objectReads.get(key) === request) this.objectReads.delete(key)
+    }
+  }
+  private async loadObject(key: string, signal?: AbortSignal): Promise<Shard> {
     const schemas = this.verifiedSchemas
     const info = await this.info(key, signal)
     const stored = await this.persistent.get(key, info.bytes)
@@ -1028,25 +1038,40 @@ export class AtlasReader {
     }
     return this.object(hash,signal)
   }
-  private async destinations(input: Input, signal: AbortSignal | undefined, kinds: number | readonly number[], infos?: ObjectInfo[]): Promise<Map<number,Shard>> {
-    const selected = new Map<number,Shard>()
-    for (const info of infos ?? await this.routeInfos(input,signal)) {
-      if (typeof kinds === 'number' ? kinds === info.kind : kinds.includes(info.kind)) selected.set(info.kind,await this.selectedFact(info,input,signal))
+  // Only small, independent containers overlap. Heavy containers are still
+  // read one at a time, and admit() accounts for every concurrent reservation.
+  // Drain each batch before retry/cleanup so its reads cannot race the next query.
+  private async independent<T>(infos: ObjectInfo[], load: (info: ObjectInfo) => Promise<T>): Promise<T[]> {
+    const results: T[] = []
+    for (let i = 0; i < infos.length;) {
+      const first = i++
+      if (infos[first]!.bytes <= 2 * 1024 * 1024) {
+        while (i < infos.length && i < first + 3 && infos[i]!.bytes <= 2 * 1024 * 1024) i++
+      }
+      if (i === first + 1) { results.push(await load(infos[first]!)); continue }
+      const batch = await Promise.allSettled(infos.slice(first, i).map(load))
+      // Preserve the original deterministic route order and failure behavior.
+      for (const result of batch) {
+        if (result.status === 'rejected') throw result.reason
+        results.push(result.value)
+      }
     }
-    return selected
+    return results
   }
-  // Full lookup has always authenticated every routed destination, including
-  // the grid and RPKI shards when the answer has no rows from them. Retain
-  // only the successful verification for those unconsumed immutable objects.
+  private async destinations(input: Input, signal: AbortSignal | undefined, kinds: number | readonly number[], infos?: ObjectInfo[]): Promise<Map<number,Shard>> {
+    const used = (infos ?? await this.routeInfos(input,signal)).filter(info =>
+      typeof kinds === 'number' ? kinds === info.kind : kinds.includes(info.kind))
+    return new Map(await this.independent(used, async info => [info.kind, await this.selectedFact(info,input,signal)] as const))
+  }
+  // Full lookup authenticates every routed destination, including unused ones.
   private async verifyUnused(infos: ObjectInfo[], used: readonly number[], signal?: AbortSignal): Promise<void> {
-    for (const info of infos) {
-      if (used.includes(info.kind)) continue
+    await this.independent(infos.filter(info => !used.includes(info.kind)), async info => {
       const key = info.sha256 + '/verified'
       if (!this.components.get<boolean>(key)) {
         await this.object(info.sha256,signal)
         this.rememberComponent(key,true,32)
       }
-    }
+    })
   }
   private async relationship(from: number, to: number, signal?: AbortSignal): Promise<Uint8Array | null> {
     const info = (await this.routeInfos({kind:'asn',canonical:'AS'+from},signal)).find(o=>o.kind===12)
@@ -1140,7 +1165,8 @@ export class AtlasReader {
         const row = shard.asn(asn)[0]
         if (!row) continue
         const name = await this.label(shard, row, 8, signal)
-        const label = graphIdentityName({ asn, name, organization: name?.trim() ? null : await this.label(shard, row, 16, signal) })
+        const label = graphIdentityName({ asn, name, organization: null }) ??
+          graphIdentityName({ asn, name: null, organization: await this.label(shard, row, 16, signal) })
         if (label) labels.push({ asn, label })
       }
       checkAbort(signal)

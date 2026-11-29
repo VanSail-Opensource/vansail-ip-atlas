@@ -19,7 +19,26 @@ env:
   PNPM_VERSION: 11.28.12
 
 jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    outputs:
+      data: ${{ steps.classify.outputs.data }}
+    steps:
+      - uses: actions/checkout@v7.0.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Classify changes
+        id: classify
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          ATLAS_EVENT: ${{ github.event_name }}
+        run: python3 tools/hosted/change_scope.py --base "$BASE_SHA" --head "$HEAD_SHA" --event "$ATLAS_EVENT" >> "$GITHUB_OUTPUT"
+
   contracts:
+    needs: scope
+    if: needs.scope.outputs.data == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -94,8 +113,9 @@ jobs:
           retention-days: 7
 
   source-intake:
-    # Intake repeats config/certification validation before any fetch. All four
-    # independent jobs must still succeed before production trusts this run.
+    # UI-only changes do not fetch, compile, measure, or package real data.
+    needs: scope
+    if: needs.scope.outputs.data == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -155,7 +175,7 @@ jobs:
         working-directory: web
         run: npm exec --yes --package pnpm@11.28.12 -- pnpm install --frozen-lockfile --ignore-scripts
       - name: Bundled Zstandard TypeScript regression
-        run: node --test tools/query_contract/query.test.mjs tools/query_contract/via3.test.mjs web/tests/zstd.test.ts web/tests/bgpGraph.test.ts web/tests/datasetCredits.test.ts tools/hosted/performance-gates.test.mjs tools/hosted/memory-json-bytes.test.mjs tools/hosted/browser-accessibility.test.mjs tools/hosted/browser-failures.test.mjs tools/release_contract/bundle_licenses.test.mjs
+        run: node --test tools/query_contract/query.test.mjs tools/query_contract/via3.test.mjs web/tests/*.test.ts tools/hosted/performance-gates.test.mjs tools/hosted/memory-json-bytes.test.mjs tools/hosted/browser-accessibility.test.mjs tools/hosted/browser-failures.test.mjs tools/release_contract/bundle_licenses.test.mjs
       - name: Native support diagnostic (mechanism replaced by explicit amendment)
         continue-on-error: true
         run: node tools/hosted/codec-probe.mjs
@@ -169,9 +189,8 @@ jobs:
           retention-days: 7
 
   synthetic-browser:
-    # Independent frontend evidence can run alongside the Go contracts. The
-    # complete workflow and every required PR check must still pass to release.
-    needs: bundled-codec
+    # Frontend builds and functional browser checks still run on UI-only changes.
+    needs: [scope, bundled-codec]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -205,6 +224,7 @@ jobs:
           go run ./cmd/atlas synthetic -graph24 -out build-private/ci-atlas
           python tools/release_contract/prepare_static.py --atlas build-private/ci-atlas --public web/.output/public
       - name: Measure actual emitted worker at accepted maximum profile
+        if: needs.scope.outputs.data == 'true'
         run: |
           go build -o build-private/atlas ./cmd/atlas
           python tools/hosted/runner_budget.py --report reports/worker-runner-budget.json -- python tools/hosted/worker_memory.py --public web/.output/public --preview-url http://127.0.0.1:4173
@@ -216,6 +236,13 @@ jobs:
           trap 'kill "$atlas_pid"' EXIT
           python tools/hosted/wait-preview.py
           node tools/hosted/ui-regression.mjs
+      - name: Measure synthetic browser performance
+        if: needs.scope.outputs.data == 'true'
+        run: |
+          python tools/hosted/static-server.py --directory web/.output/public --port 4173 &
+          atlas_pid=$!
+          trap 'kill "$atlas_pid"' EXIT
+          python tools/hosted/wait-preview.py
           node tools/hosted/performance.mjs
       - name: Verify frozen tree before preserving candidate
         run: python tools/hosted/candidate.py --public web/.output/public

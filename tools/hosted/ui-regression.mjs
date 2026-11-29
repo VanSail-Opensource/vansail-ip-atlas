@@ -5,6 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { auditAccessibility } from './browser-accessibility.mjs'
+import { visitRiskOwner } from './production-interactions.mjs'
 import { isDetection, offlineDetection, installDiagnosticsFixtures } from './browser-diagnostics-fixtures.mjs'
 const isDetectionURL = /https:\/\/api[46]\.ipify\.org\/\?format=json$/
 const base = process.env.ATLAS_PREVIEW_URL ?? 'http://127.0.0.1:4173'
@@ -369,6 +370,11 @@ try {
         ))
         assert.deepEqual(values, { Country: 'US', 'Registration country': 'GB', 'Matched prefix': '203.0.113.0/24', Usage: 'residential' })
         assert.equal(await page.locator('.map-panel, .map-empty, .geo-map, .leaflet-container').count(), 0)
+        assert.equal(await page.locator('.fact-list > div > dt, .fact-list > div > dd').count(), 8)
+        const axeSource = await readFile(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8')
+        const audit = await auditAccessibility(page, axeSource)
+        assert.deepEqual(audit.violations, [], 'Overview facts must form valid, accessible description groups')
+        assert.deepEqual(audit.incomplete, [], 'Overview accessibility must be fully checked')
       }
       for (const width of [320, 390, 1280, 1440]) {
         await resize(page, { width, height: 900 })
@@ -753,7 +759,8 @@ try {
   })
   await test('unobserved IPs render a numeric zero without scored evidence', async () => {
     for (const query of ['198.51.100.77', '2001:db8:1::1']) {
-      await page.goto(`${base}/ip/quality/?q=${encodeURIComponent(query)}`)
+      await page.goto(`${base}/ip/overview/?q=${encodeURIComponent(query)}`)
+      await visitRiskOwner(page,{synthetic:true})
       await page.getByRole('heading', { name: 'No scored observations', exact: true }).waitFor()
       const value = page.getByTestId('observed-risk-value')
       assert.equal(await value.evaluate(node => node.tagName), 'B')

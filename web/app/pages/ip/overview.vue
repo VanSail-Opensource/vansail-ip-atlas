@@ -14,7 +14,10 @@ const facts = computed(() => data.value ? [
     <section v-if="data" class="panel fact-panel">
       <header class="panel-heading"><span class="panel-icon"><AtlasIcon name="crosshair" :size="19" /></span><div><h2>Address profile</h2><p>Atlas overview</p></div></header>
       <dl class="fact-list">
-        <div v-for="[key, value, icon] in facts" :key="key"><span class="fact-icon"><AtlasIcon :name="icon" :size="18" /></span><div><dt>{{ key }}</dt><dd :class="{ mono: key === 'Matched prefix' }">{{ value ?? 'Unknown' }}</dd></div></div>
+        <div v-for="[key, value, icon] in facts" :key="key">
+          <dt><span class="fact-icon" aria-hidden="true"><AtlasIcon :name="icon" :size="18" /></span>{{ key }}</dt>
+          <dd :class="{ mono: key === 'Matched prefix' }">{{ value ?? 'Unknown' }}</dd>
+        </div>
       </dl>
     </section>
     <template #extra>

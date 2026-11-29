@@ -13,7 +13,7 @@ import { auditAccessibility } from './browser-accessibility.mjs'
 import { BrowserContractFailure, browserDiagnostics } from './browser-failures.mjs'
 import { accountStaticResponses, makePrefetchByteReader } from './browser-asset-accounting.mjs'
 import { previewBrowserPlan } from './preview-browser-plan.mjs'
-import { visitOwner as owner, submitLookup, waitForAtlasView } from './production-interactions.mjs'
+import { visitOwner as owner, visitRiskOwner, submitLookup, waitForAtlasView } from './production-interactions.mjs'
 import { parseInput } from '../../web/app/lib/query.ts'
 
 const diagnostics=browserDiagnostics(playwrightErrors.TimeoutError)
@@ -305,7 +305,7 @@ async function unknownIPv4(page,q,synthetic=false) {
   await submit(page,q,{synthetic});const answer=await noFacts(page,q,synthetic)
   if (Object.values(await overviewFacts(page)).some(value => value !== 'Unknown'))
     throw new BrowserContractFailure('Unknown IPv4 displayed identity')
-  await owner(page,'Observed risk','.quality-layout',{synthetic});await visibleRisk(page,answer)
+  await visitRiskOwner(page,{synthetic});await visibleRisk(page,answer)
   if(await page.locator('.reason-chip').count())throw new BrowserContractFailure('Unknown IPv4 displayed scored evidence')
   await owner(page,'Class C','.ip-grid',{synthetic})
   const profile=await visibleSubnet(page,answer),cell=profile.cells[Number(q.split('.').at(-1))]
@@ -324,7 +324,7 @@ async function coveredIPv4(page,proof) {
     'Matched prefix':expected.network?.prefix,'Usage':expected.usage?.type}
   const visible=await overviewFacts(page)
   if(canonical(visible)!==canonical(Object.fromEntries(Object.entries(facts).map(([k,v])=>[k,v??'Unknown']))))throw new BrowserContractFailure('IPv4 coverage witness overview differs from its native facts')
-  await owner(page,'Observed risk','.quality-layout')
+  await visitRiskOwner(page)
   await visibleRisk(page,expected)
   await owner(page,'Class C','.ip-grid')
   await visibleSubnet(page,expected,proof.class_c)
@@ -345,7 +345,7 @@ async function unknownStates(page) {
   else await coveredIPv4(page,corpus.ipv4_network_coverage)
   await submit(page,corpus.unknown_queries.ipv6);await overviewFacts(page)
   const ipv6=await noFacts(page,corpus.unknown_queries.ipv6)
-  await owner(page,'Observed risk','.quality-layout');await visibleRisk(page,ipv6)
+  await visitRiskOwner(page);await visibleRisk(page,ipv6)
   if(await page.locator('.reason-chip').count())throw new BrowserContractFailure('Unknown IPv6 displayed scored evidence')
   await owner(page,'Class C','.subnet-summary',{heading:'IPv6 subnet risk'});await visibleSubnet(page,ipv6)
   if(await page.getByRole('grid').count()||await page.getByRole('gridcell').count())throw new BrowserContractFailure('IPv6 displayed an address grid instead of the /48 summary')
@@ -462,7 +462,7 @@ try {
       row.map={state:'not_displayed',hidden_verified:true}
       checks.push(await accessible(s.page))
       diagnostics.mark('quality',index)
-      await owner(s.page,'Observed risk','.quality-layout,.unrated-panel,.quality-panel');checks.push(await accessible(s.page))
+      await visitRiskOwner(s.page);checks.push(await accessible(s.page))
       diagnostics.mark('class-c',index)
       await owner(s.page,'Class C','.ip-grid');const cell=s.page.getByRole('gridcell').first();await cell.focus();await s.page.keyboard.press('ArrowRight');if(await s.page.getByRole('gridcell').nth(1).getAttribute('tabindex')!=='0')throw new BrowserContractFailure('Class C keyboard selection failed');checks.push(await accessible(s.page))
       diagnostics.mark('asn',index)

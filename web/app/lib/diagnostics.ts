@@ -1,5 +1,4 @@
-import { asNumber, asRecord, boundedText, browserGet, browserJSON, familyOf, ipLiteral, label, SessionCache } from './browserRequests.ts'
-import type { PublicAddresses } from './liveSignals.ts'
+import { asNumber, asRecord, boundedText, browserGet, browserJSON, ipLiteral, label, SessionCache } from './browserRequests.ts'
 
 export const traceTargets = [
   { name: 'Atlas edge', host: 'This site', url: '/cdn-cgi/trace' },
@@ -135,10 +134,4 @@ export function gatherRTC(): Promise<RTCResult> {
       catch { finish('unavailable') }
     })()
   })
-}
-
-export function egressMatch(ip: string | null, addresses: PublicAddresses): 'match' | 'different' | 'unknown' {
-  if (!ip) return 'unknown'
-  const base = addresses[familyOf(ip)]
-  return !base ? 'unknown' : base === ip ? 'match' : 'different'
 }

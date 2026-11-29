@@ -129,8 +129,8 @@ dataset_credits:
   max_entries: 256
   max_document_kib: 1024
 motion:
-  framework: motion-v
-  nuxt_module: motion-v/nuxt
+  framework: css
+  nuxt_module: none
   interaction_driven: true
   animate_hero: true
   animate_search_result_reveal: true

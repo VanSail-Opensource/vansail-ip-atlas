@@ -1,4 +1,4 @@
-import { asNumber, asRecord, browserJSON, familyOf, ipLiteral, label, SessionCache } from './browserRequests.ts'
+import { asNumber, asRecord, browserJSON, ipLiteral, label, SessionCache } from './browserRequests.ts'
 
 export const liveProviders = [
   { id: 'ipquery', endpoint: 'https://api.ipquery.io/' },
@@ -141,12 +141,3 @@ export async function queryLiveSignals(ip: string, fetcher: typeof fetch = fetch
 const byIP = new SessionCache<string, LiveSignals>(24)
 export const cachedLiveSignals = (ip: string) => byIP.get(ip)
 export const liveSignals = (ip: string, refresh = false) => byIP.load(ip, () => queryLiveSignals(ip), data => data.available ? 5 * 60_000 : 45_000, refresh)
-
-export type PublicAddresses = { 4: string | null; 6: string | null }
-export const ipDetection = { 4: 'https://api4.ipify.org/?format=json', 6: 'https://api6.ipify.org/?format=json' } as const
-export async function detectPublicIP(family: 4 | 6, fetcher: typeof fetch = fetch): Promise<string | null> {
-  try {
-    const ip = ipLiteral(asRecord(await browserJSON(ipDetection[family], 3_600, fetcher)).ip)
-    return ip && familyOf(ip) === family ? ip : null
-  } catch { return null }
-}

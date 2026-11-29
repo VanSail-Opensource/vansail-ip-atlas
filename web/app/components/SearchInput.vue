@@ -21,7 +21,7 @@ async function submit() {
       <AtlasIcon name="search" :size="19" class="search-icon" />
       <label class="sr-only" :for="inputID">IP address or ASN</label>
       <input :id="inputID" v-model="text" class="query-input" placeholder="Search an IP or ASN…" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="128" :aria-invalid="Boolean(error)" :aria-describedby="error ? inputID + '-error' : undefined">
-      <UButton type="submit" aria-label="Look up address" class="atlas-button atlas-button--accent search-submit">Look up</UButton>
+      <button type="submit" aria-label="Look up address" class="atlas-button atlas-button--accent search-submit">Look up</button>
     </div>
     <p v-if="error" :id="inputID + '-error'" class="inline-error" role="alert">{{ error }}</p>
   </form>

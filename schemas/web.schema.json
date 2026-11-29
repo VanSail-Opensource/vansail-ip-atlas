@@ -579,11 +579,11 @@
       "properties": {
         "framework": {
           "type": "string",
-          "const": "motion-v"
+          "const": "css"
         },
         "nuxt_module": {
           "type": "string",
-          "const": "motion-v/nuxt"
+          "const": "none"
         },
         "interaction_driven": {
           "type": "boolean",

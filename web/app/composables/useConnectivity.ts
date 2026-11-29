@@ -1,5 +1,6 @@
 import type { DnsResult, Probe, RTCResult } from '~/lib/diagnostics'
-import type { LiveSignals, PublicAddresses } from '~/lib/liveSignals'
+import type { LiveSignals } from '~/lib/liveSignals'
+import { detectPublicIP, type PublicAddresses } from '~/lib/publicAddress'
 import type { QualityAnswer } from '~/lib/via3'
 
 type AddressRisk = { atlas: QualityAnswer | null; live: LiveSignals | null }
@@ -24,17 +25,16 @@ export function useConnectivity() {
     if (!refresh && detected.value && Date.now() - lastDetected < 5 * 60_000) return Promise.resolve()
     detecting.value = true
     identityJob = (async () => {
-      const atlasModule = import('~/lib/atlasSession').catch(() => null)
-      const live = await import('~/lib/liveSignals')
       await Promise.all(versions.map(async family => {
-        const ip = await live.detectPublicIP(family)
+        const ip = await detectPublicIP(family)
         addresses.value[family] = ip
         risk.value[family] = null
         if (!ip) return
         risk.value[family] = { atlas: null, live: null }
+        // Detection stays lightweight. Load either reader only for an address
+        // we can assess, and keep their results independent.
         await Promise.allSettled([
-          atlasModule.then(async atlas => {
-            if (!atlas) return
+          import('~/lib/atlasSession').then(async atlas => {
             if (!boundAtlasInvalidation) {
               atlas.atlasClient().addEventListener('invalidate', () => {
                 for (const version of versions) {
@@ -48,7 +48,7 @@ export function useConnectivity() {
             const entry = risk.value[family]
             if (entry && 'observedRisk' in answer && !answer.synthetic) entry.atlas = answer.observedRisk
           }),
-          live.liveSignals(ip, refresh).then(result => {
+          import('~/lib/liveSignals').then(api => api.liveSignals(ip, refresh)).then(result => {
             const entry = risk.value[family]
             if (entry) entry.live = result
           }),

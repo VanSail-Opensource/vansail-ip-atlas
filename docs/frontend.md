@@ -3,7 +3,8 @@
 The Nuxt site is static. The verified VIA3 database, the observed-risk model,
 deep links, and dataset credit verification remain unchanged. The new interface
 defaults to dark, with a sidebar on laptops and a bottom dock on phones. It
-retains a light theme, keyboard controls, and reduced-motion support.
+retains a light theme, keyboard controls, and reduced-motion support. Native
+CSS animates the instrument panels without a startup animation runtime.
 
 | Screen | Path | Data |
 | --- | --- | --- |

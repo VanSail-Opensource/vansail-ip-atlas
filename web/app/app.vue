@@ -24,48 +24,46 @@ function toggleTheme() { mode.preference = mode.value === 'light' ? 'dark' : 'li
 </script>
 
 <template>
-  <UApp>
-    <div class="atlas-shell">
-      <a class="skip" href="#main">Skip to content</a>
-      <aside class="sidebar">
-        <NuxtLink to="/ip" class="brand" aria-label="VanSail IP Atlas home" :prefetch="false">
-          <span class="brand-mark"><AtlasMark /></span>
-          <span class="brand-type"><strong>IP Atlas</strong><span>BY VANSAIL</span></span>
-        </NuxtLink>
-        <p class="sidebar-label">WORKSPACE</p>
-        <nav class="primary-nav" aria-label="Workspace">
-          <NuxtLink v-for="link in links" :key="link.icon" :to="link.to" :class="{ active: link.active }" :aria-current="link.active ? 'page' : undefined" :prefetch="false">
-            <AtlasIcon :name="link.icon" :size="19" /><span>{{ link.label }}</span>
-          </NuxtLink>
-        </nav>
-        <div class="sidebar-bottom">
-          <div class="engine-card"><span class="engine-icon"><AtlasIcon name="pulse" :size="17" /></span><div><strong>Browser session</strong><span>Local workspace</span></div></div>
-          <div class="sidebar-caption"><span class="tiny-dot" /> NETWORK INTELLIGENCE</div>
-        </div>
-      </aside>
-
-      <div class="atlas-body">
-        <header class="topbar">
-          <NuxtLink to="/ip" class="brand mobile-brand" aria-label="VanSail IP Atlas home" :prefetch="false">
-            <span class="brand-mark"><AtlasMark /></span><strong>IP Atlas</strong>
-          </NuxtLink>
-          <div class="crumb" aria-hidden="true"><AtlasIcon name="terminal" :size="16" /><span>Workspace</span><span class="crumb-separator">/</span><strong>{{ active.label }}</strong></div>
-          <div class="top-actions">
-            <span class="session-label"><span class="tiny-dot" /> Live session</span>
-            <button type="button" class="atlas-icon-button" aria-label="Toggle color theme" title="Toggle color theme" @click="toggleTheme"><AtlasIcon :name="mode.value === 'light' ? 'moon' : 'sun'" :size="18" /></button>
-          </div>
-        </header>
-        <main id="main" class="main-area" tabindex="-1">
-          <NuxtPage />
-        </main>
-        <footer class="site-footer"><span class="footer-brand">VanSail IP Atlas</span><div><DatasetCredits /><a href="/data-license.txt" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" data-testid="data-license">Data terms</a></div><span class="footer-label">ATLAS / NETWORK TOOLS</span></footer>
-      </div>
-
-      <nav class="mobile-nav" aria-label="Mobile workspace">
+  <div class="atlas-shell">
+    <a class="skip" href="#main">Skip to content</a>
+    <aside class="sidebar">
+      <NuxtLink to="/ip" class="brand" aria-label="VanSail IP Atlas home" :prefetch="false">
+        <span class="brand-mark"><AtlasMark /></span>
+        <span class="brand-type"><strong>IP Atlas</strong><span>BY VANSAIL</span></span>
+      </NuxtLink>
+      <p class="sidebar-label">WORKSPACE</p>
+      <nav class="primary-nav" aria-label="Workspace">
         <NuxtLink v-for="link in links" :key="link.icon" :to="link.to" :class="{ active: link.active }" :aria-current="link.active ? 'page' : undefined" :prefetch="false">
-          <AtlasIcon :name="link.icon" :size="20" /><span>{{ link.short }}</span>
+          <AtlasIcon :name="link.icon" :size="19" /><span>{{ link.label }}</span>
         </NuxtLink>
       </nav>
+      <div class="sidebar-bottom">
+        <div class="engine-card"><span class="engine-icon"><AtlasIcon name="pulse" :size="17" /></span><div><strong>Browser session</strong><span>Local workspace</span></div></div>
+        <div class="sidebar-caption"><span class="tiny-dot" /> NETWORK INTELLIGENCE</div>
+      </div>
+    </aside>
+
+    <div class="atlas-body">
+      <header class="topbar">
+        <NuxtLink to="/ip" class="brand mobile-brand" aria-label="VanSail IP Atlas home" :prefetch="false">
+          <span class="brand-mark"><AtlasMark /></span><strong>IP Atlas</strong>
+        </NuxtLink>
+        <div class="crumb" aria-hidden="true"><AtlasIcon name="terminal" :size="16" /><span>Workspace</span><span class="crumb-separator">/</span><strong>{{ active.label }}</strong></div>
+        <div class="top-actions">
+          <span class="session-label"><span class="tiny-dot" /> Live session</span>
+          <button type="button" class="atlas-icon-button" aria-label="Toggle color theme" title="Toggle color theme" @click="toggleTheme"><AtlasIcon :name="mode.value === 'light' ? 'moon' : 'sun'" :size="18" /></button>
+        </div>
+      </header>
+      <main id="main" class="main-area" tabindex="-1">
+        <NuxtPage />
+      </main>
+      <footer class="site-footer"><span class="footer-brand">VanSail IP Atlas</span><div><DatasetCredits /><a href="/data-license.txt" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" data-testid="data-license">Data terms</a></div><span class="footer-label">ATLAS / NETWORK TOOLS</span></footer>
     </div>
-  </UApp>
+
+    <nav class="mobile-nav" aria-label="Mobile workspace">
+      <NuxtLink v-for="link in links" :key="link.icon" :to="link.to" :class="{ active: link.active }" :aria-current="link.active ? 'page' : undefined" :prefetch="false">
+        <AtlasIcon :name="link.icon" :size="20" /><span>{{ link.short }}</span>
+      </NuxtLink>
+    </nav>
+  </div>
 </template>

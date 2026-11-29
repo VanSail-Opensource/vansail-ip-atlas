@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { egressMatch, type DnsResult, type RTCResult } from '~/lib/diagnostics'
+import type { DnsResult, RTCResult } from '~/lib/diagnostics'
 import { ipLiteral } from '~/lib/browserRequests'
-import type { PublicAddresses } from '~/lib/liveSignals'
+import { egressMatch, type PublicAddresses } from '~/lib/publicAddress'
 
 const props = defineProps<{ addresses: PublicAddresses; rtc: RTCResult | null; dns: DnsResult | null; running: boolean }>()
 const rtcOpen = ref(false), dnsOpen = ref(false), expected = ref('')

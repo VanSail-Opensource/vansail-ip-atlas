@@ -28,7 +28,7 @@ export default defineNuxtConfig({
   buildId: publicBuildId(),
   debug: false,
   ssr: true,
-  modules: ['@nuxt/ui', 'motion-v/nuxt'],
+  modules: ['@nuxt/ui'],
   css: ['~/assets/main.css'],
   devtools: { enabled: false },
   telemetry: false,

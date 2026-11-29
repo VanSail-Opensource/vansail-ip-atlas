@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { egressMatch, type Probe } from '~/lib/diagnostics'
-import type { PublicAddresses } from '~/lib/liveSignals'
+import type { Probe } from '~/lib/diagnostics'
+import { egressMatch, type PublicAddresses } from '~/lib/publicAddress'
 
 type Row = Pick<Probe, 'name' | 'host' | 'url'> & Partial<Probe>
 const props = defineProps<{ rows: Row[]; variant: 'path' | 'cloud' | 'edge'; addresses?: PublicAddresses; running?: boolean }>()

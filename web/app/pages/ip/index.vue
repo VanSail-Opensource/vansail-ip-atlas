@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { motion } from 'motion-v'
 import { resolve } from '~/lib/query'
 import { riskDisplay } from '~/lib/viewLabels'
 const route = useRoute()
@@ -42,7 +41,7 @@ watch(() => route.fullPath, () => { if (ready && route.path.replace(/\/$/, '') =
       <button type="button" class="atlas-button atlas-button--quiet" aria-label="Refresh IP" title="Refresh IP" :disabled="detecting" @click="detect(true)"><AtlasIcon name="refresh" :size="17" :class="{ spinning: detecting }" /> <span>Refresh IP</span></button>
     </PageIntro>
 
-    <motion.div class="hero-inner dashboard-lead" :initial="false" :animate="{ opacity: 1, y: 0 }">
+    <div class="hero-inner dashboard-lead">
       <section class="panel identity-panel" aria-labelledby="public-ip-title">
         <RadarArt />
         <div class="identity-content">
@@ -71,12 +70,12 @@ watch(() => route.fullPath, () => { if (ready && route.path.replace(/\/$/, '') =
         <div class="risk-core"><RiskDial :score="score" :display="shownScore" /><div class="risk-summary"><span class="tag" :data-tone="score !== null && score >= 25 ? 'warning' : 'neutral'">{{ status }}</span><span class="risk-coverage">{{ currentRisk?.live?.available ?? 0 }} / {{ currentRisk?.live?.total ?? 9 }} live sources</span></div></div>
         <div class="risk-panel-footer"><AtlasIcon name="info" :size="14" /> An evidence index, not a safety rating.</div>
       </section>
-    </motion.div>
+    </div>
 
     <section class="diagnostics" aria-labelledby="checks-title">
       <header class="section-intro">
         <div><p class="eyebrow"><AtlasIcon name="pulse" :size="15" /> CONNECTION DIAGNOSTICS</p><h2 id="checks-title">Check your connection</h2></div>
-        <div class="check-controls"><span v-if="lastCheck" class="muted last-check">Last run {{ lastCheck }}</span><UButton type="button" class="atlas-button atlas-button--accent" :disabled="checking" @click="runChecks"><AtlasIcon :name="checking ? 'refresh' : 'scan'" :size="17" :class="{ spinning: checking }" /> {{ checking ? 'Running checks' : checks.hasRun ? 'Run again' : 'Run checks' }}</UButton></div>
+        <div class="check-controls"><span v-if="lastCheck" class="muted last-check">Last run {{ lastCheck }}</span><button type="button" class="atlas-button atlas-button--accent" :disabled="checking" @click="runChecks"><AtlasIcon :name="checking ? 'refresh' : 'scan'" :size="17" :class="{ spinning: checking }" /> {{ checking ? 'Running checks' : checks.hasRun ? 'Run again' : 'Run checks' }}</button></div>
       </header>
       <div class="diagnostics-grid">
         <PrivacyChecks :addresses="addresses" :rtc="checks.rtc" :dns="checks.dns" :running="checking" />

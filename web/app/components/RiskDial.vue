@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { motion, useReducedMotion } from 'motion-v'
 const props = defineProps<{ score: number | null; display?: string }>()
-const reduce = useReducedMotion()
 const level = computed(() => props.score === null ? 'unknown' : props.score >= 60 ? 'high' : props.score >= 25 ? 'medium' : 'low')
 const ticks = Array.from({ length: 27 }, (_, index) => {
   const angle = (Math.PI / 180) * (155 + index * (230 / 26))
@@ -17,8 +15,8 @@ const ticks = Array.from({ length: 27 }, (_, index) => {
       <path v-for="([x, y, x2, y2], index) in ticks" :key="index" :d="`M${x} ${y}L${x2} ${y2}`" class="dial-tick" :class="{ 'dial-tick--on': score !== null && index <= (score / 100) * 26 }" />
       <path d="M69 97h62M100 67v57" class="dial-cross" />
     </svg>
-    <motion.div class="dial-readout" :animate="{ scale: 1, opacity: 1 }" :initial="false" :transition="{ duration: reduce ? 0 : 0.25 }">
+    <div class="dial-readout">
       <strong>{{ display ?? score ?? '—' }}</strong><span>/ 100</span>
-    </motion.div>
+    </div>
   </div>
 </template>

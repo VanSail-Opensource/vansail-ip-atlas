@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { detectPublicIP, normalizeSignal, queryLiveSignals, summarizeSignals, liveProviders } from '../app/lib/liveSignals.ts'
+import { normalizeSignal, queryLiveSignals, summarizeSignals, liveProviders } from '../app/lib/liveSignals.ts'
 import { boundedText, SessionCache } from '../app/lib/browserRequests.ts'
+import { detectPublicIP, egressMatch } from '../app/lib/publicAddress.ts'
 
 const v6 = '2606:4700:4700::1111'
 test('normalize IPv6 keys, ignore mismatched identities, and keep metadata outside the score', () => {
@@ -63,7 +64,7 @@ test('session cache coalesces in-flight work, expires, and lets users refresh', 
   assert.equal(await cache.load('key', task, () => 10, true), 3)
 })
 
-import { decodeCandidate, discoverDNS, egressMatch, parseTrace } from '../app/lib/diagnostics.ts'
+import { decodeCandidate, discoverDNS, parseTrace } from '../app/lib/diagnostics.ts'
 
 test('rejects fake traces and compares like protocols only', () => {
   assert.equal(parseTrace('<html>colo=HKG</html>'), null)

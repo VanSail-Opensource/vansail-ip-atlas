@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 import { after, before, test } from 'node:test'
 import { brotliCompressSync } from 'node:zlib'
 import { chromium } from 'playwright'
-import { visitOwner, submitLookup, waitForAtlasView } from './production-interactions.mjs'
+import { visitOwner, visitRiskOwner, submitLookup, waitForAtlasView } from './production-interactions.mjs'
 import { accountStaticResponses } from './browser-asset-accounting.mjs'
 
 let browser
@@ -117,6 +117,19 @@ test('the loading wait also completes when no live status is rendered',{timeout:
   const page=await browser.newPage()
   try {await page.setContent('<section class="view-page"><h1>IP details</h1></section>');await waitForAtlasView(page)}
   finally {await page.close()}
+})
+
+test('production risk readiness matches only the verified wrapper with nested rated or unrated panels',{timeout:10000},async()=>{
+  for(const state of ['',' unrated-panel']) {
+    const page=await browser.newPage()
+    try {
+      await page.setContent(`<nav aria-label="Atlas views"><a href="#quality" onclick="document.querySelector('h1').textContent='Observed risk'">Observed risk</a></nav>
+        <section class="view-page"><h1>IP details</h1><div class="quality-layout"><section class="quality-panel${state}">
+          <b data-testid="observed-risk-value">${state?'0':'24'}</b></section></div></section>`)
+      await visitRiskOwner(page)
+      assert.equal((await page.getByTestId('observed-risk-value').innerText()).trim(),state?'0':'24')
+    } finally {await page.close()}
+  }
 })
 
 test('IPv6 subnet navigation admits its distinct title but rejects a duplicated summary',{timeout:10000},async()=>{

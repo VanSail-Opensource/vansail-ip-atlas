@@ -17,6 +17,12 @@ export async function visitOwner(page,name,ready,{synthetic=false,heading=ownerH
     if(owner!==name&&await page.locator(selector).count())throw new Error('A route duplicated another canonical fact owner')
 }
 
+export function visitRiskOwner(page,options) {
+  // The verified result wrapper is unique in both rated and unrated views.
+  // Its nested panel and state classes must not also match this wait.
+  return visitOwner(page,'Observed risk','.quality-layout',options)
+}
+
 export async function submitLookup(page,q,{releaseId,synthetic=false}) {
   await page.getByRole('textbox',{name:'IP address or ASN'}).fill(q)
   await page.getByRole('button',{name:'Look up address'}).click()

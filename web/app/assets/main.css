@@ -231,10 +231,10 @@ svg { flex:none; }
 .fact-list,.platform-facts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); border-top:1px solid var(--line); }
 .fact-list > div,.platform-facts > div { min-width:0; min-height:82px; padding:15px 17px; display:flex; align-items:center; gap:10px; }
 .fact-list > div + div,.platform-facts > div { border-left:1px solid var(--line); }
-.fact-list > div > div { min-width:0; }
+.fact-list > div { --fact-inset:17px; --fact-icon-width:32px; --fact-icon-gap:10px; position:relative; display:grid; grid-template-columns:minmax(0,1fr); align-content:center; gap:0; padding-inline:calc(var(--fact-inset) + var(--fact-icon-width) + var(--fact-icon-gap)) var(--fact-inset); }
 .fact-list dt,.platform-facts dt,.environment-facts dt,.layer-list dt { color:var(--secondary); font-size:.8rem; }
 .fact-list dd,.platform-facts dd { margin-top:3px; font-weight:650; overflow-wrap:anywhere; }
-.fact-icon { width:32px; height:33px; display:grid; place-items:center; flex:none; border-radius:7px; background:var(--raised); color:var(--accent); }
+.fact-icon { position:absolute; inset-inline-start:var(--fact-inset); inset-block-start:50%; transform:translateY(-50%); width:var(--fact-icon-width); height:33px; display:grid; place-items:center; border-radius:7px; background:var(--raised); color:var(--accent); }
 .platform-facts { grid-template-columns:repeat(3,minmax(0,1fr)); }
 .platform-facts > div { display:grid; gap:4px; align-content:center; border-bottom:1px solid var(--line); }
 .platform-facts > div:nth-child(3n+1) { border-left:0; }
@@ -392,8 +392,8 @@ select { max-width:100%; color:var(--ink); background:var(--content); border:1px
   .platform-facts > div { padding:9px 12px; min-height:63px; }
   .platform-facts > div:nth-child(3n+1) { border-left:1px solid var(--line); }
   .platform-facts > div:nth-child(2n+1) { border-left:0; }
-  .fact-list > div { padding:10px; gap:7px; min-height:68px; }
-  .fact-icon { width:26px; height:28px; }
+  .fact-list > div { --fact-inset:10px; --fact-icon-width:26px; --fact-icon-gap:7px; padding-block:10px; min-height:68px; }
+  .fact-icon { height:28px; }
   .asn-heading,.enrichment-panel .panel-heading { flex-wrap:wrap; }
   .asn-heading .plain-button,.enrichment-panel .atlas-button { margin-left:0; }
   .prefix-list { grid-template-columns:repeat(2,minmax(0,1fr)); }

@@ -121,11 +121,16 @@ try {
           const { x, y, width, height } = button.getBoundingClientRect()
           return [x, y, width, height]
         }))
+        const fonts = ['', '"Liberation Sans", Arial, sans-serif', '"DejaVu Sans", Georgia, serif']
+        const setHeroFont = family => hero.locator('.hero-inner').evaluate((node, value) => { node.style.fontFamily = value }, family)
         await families.getByRole('button', { name: 'IPv6 Pending', exact: true }).waitFor()
-        const pending = await familyPositions()
+        const pending = new Map()
+        for (const font of fonts) {
+          await setHeroFont(font)
+          pending.set(font, await familyPositions())
+        }
         finishDetection()
         await families.getByRole('button', { name: 'IPv6 Not detected', exact: true }).waitFor()
-        assert.deepEqual(await familyPositions(), pending, 'Detection status must not reflow the narrow dual-stack controls')
         await hero.waitForLoadState('networkidle')
         const text = hero.getByRole('heading', { level: 1 })
         assert(await text.isVisible())
@@ -134,9 +139,10 @@ try {
         const ornament = hero.locator('.hero-orbit')
         assert.equal(await ornament.count(), 1)
         assert.equal(await ornament.isVisible(), false)
-        for (const family of ['', '"Liberation Sans", Arial, sans-serif', '"DejaVu Sans", Georgia, serif']) {
+        for (const font of fonts) {
           // Installed fonts differ across systems and can change which lines wrap.
-          await hero.locator('.hero-inner').evaluate((node, family) => { node.style.fontFamily = family }, family)
+          await setHeroFont(font)
+          assert.deepEqual(await familyPositions(), pending.get(font), 'Detection status must not reflow the narrow dual-stack controls')
           const audit = await auditAccessibility(hero, axeSource)
           assert.deepEqual(audit.violations, [])
           assert.deepEqual(audit.incomplete, [])

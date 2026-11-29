@@ -9,6 +9,9 @@ async function submit() {
   error.value = ''
   try {
     const input = parseInput(text.value)
+    // Start the new lookup at its heading, even when its route bundle takes
+    // time to arrive. Don't render the new workspace at the previous scroll.
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
     await navigateTo(`/ip/${input.kind === 'asn' ? 'asn' : props.ipRoute ?? 'overview'}?q=${encodeURIComponent(input.canonical)}`)
   } catch { error.value = 'Enter a valid IP address or public ASN.' }
 }

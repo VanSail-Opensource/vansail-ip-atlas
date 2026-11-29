@@ -121,6 +121,10 @@ A physically larger runner does not increase the allowed budget.
 
 1. Integration runs schema, Go tests/vet/race/fuzz, source fixtures, scoring/BGP
    invariants, Go/TypeScript parity, static generation and browser regressions.
+   Real intake attempts each reviewed active source. A verified transport outage
+   for an optional routing-only source can leave that capability unavailable.
+   The remaining real data must still pass the independent production compiler,
+   core capability, native lookup and website packaging gates.
 2. Trusted-main intake restores authenticated encrypted state, revalidates source
    inputs, persists real Tier-1 epochs and prunes stale data. Only an allowlisted
    age-encrypted checkpoint crosses jobs; raw secrets and lineage stay private.

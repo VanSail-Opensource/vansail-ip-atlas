@@ -1,6 +1,6 @@
 import json
 import unittest
-from tools.hosted.source_intake import aggregate, verified_refresh_population
+from tools.hosted.source_intake import aggregate, verified_optional_routing_omissions, verified_refresh_population
 from tools.release_contract.contracts import ContractError
 
 class SourceIntakeAggregateTests(unittest.TestCase):
@@ -40,3 +40,22 @@ class SourceIntakeAggregateTests(unittest.TestCase):
                 self.assertFalse(verified_refresh_population(dict(private, **{key: rows}), state, expected))
         private['IntakeDecisions'][1].update(Reason='reviewed_fixture_certification_required')
         self.assertFalse(verified_refresh_population(private, state, expected))
+
+    def test_integration_accepts_only_transport_outages_for_optional_routing(self):
+        private = self.fixture()
+        private['IntakeDecisions'][1].update(Reason='discovery_index_unavailable')
+        private['Reconciliation'][1].update(State='missing', Reason='payload_missing')
+        state = {'Version': 2, 'EvaluatedAt': private['EvaluatedAt'], 'Sources': [{'ID': 'private-source-a'}]}
+        core = {'id': 'private-source-a', 'category': 'threat', 'public_fields': ['reason_flags']}
+        routing = {'id': 'private-source-b', 'category': 'bgp', 'public_fields': ['as_relationships']}
+        self.assertEqual(verified_optional_routing_omissions(private, state, [core, routing]), 1)
+        self.assertFalse(aggregate(private, {core['id'], routing['id']}, 1794700800, 2)['all_active_current'])
+        for source in (dict(routing, category='threat'), dict(routing, public_fields=['asn', 'as_relationships']),
+                       dict(routing, public_fields=[])):
+            self.assertEqual(verified_optional_routing_omissions(private, state, [core, source]), 0)
+        for reason in ('schema_or_parser_failed', 'reviewed_fixture_certification_required', 'publication_expired'):
+            private['IntakeDecisions'][1].update(Reason=reason)
+            self.assertEqual(verified_optional_routing_omissions(private, state, [core, routing]), 0)
+        private['IntakeDecisions'][1].update(Reason='discovery_index_unavailable')
+        for sources in ([], [*state['Sources'], {'ID': routing['id']}], [{'ID': 'outside'}]):
+            self.assertEqual(verified_optional_routing_omissions(private, dict(state, Sources=sources), [core, routing]), 0)

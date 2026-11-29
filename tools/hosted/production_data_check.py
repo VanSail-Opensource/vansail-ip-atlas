@@ -11,6 +11,7 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from tools.hosted.production_workflow import compile_counter_diagnostics, compile_phase_diagnostics, intake_clock, run
+from tools.hosted.source_intake import ROUTING_TRANSPORT_OMISSIONS
 from tools.release_contract.contracts import ContractError, NATIVE_LOOKUP_P95_LIMIT_NS, canonical_bytes
 from tools.release_contract.production import read_private
 
@@ -60,13 +61,16 @@ def observed_input_diagnostics(root: Path, now: int | None = None):
         if (type(intake) is not dict or type(intake.get('schema_version')) is not int
                 or intake['schema_version'] != 1
                 or intake.get('scope') != 'actual-source-intake-not-production-acceptance'
-                or intake.get('all_active_current') is not True
                 or intake.get('production_eligible') is not False
-                or type(intake.get('blocked_reason_counts')) is not dict
-                or intake['blocked_reason_counts']):
+                or type(intake.get('blocked_reason_counts')) is not dict):
             invalid()
         active = integer(intake.get('active_sources'), 1, 1000)
-        if integer(intake.get('current_sources'), 1, 1000) != active:
+        current_sources = integer(intake.get('current_sources'), 1, active)
+        omitted = integer(intake.get('verified_optional_routing_omissions', 0), 0, active-current_sources)
+        reasons = intake['blocked_reason_counts']
+        if (current_sources + omitted != active or intake.get('all_active_current') is not (omitted == 0)
+                or not ROUTING_TRANSPORT_OMISSIONS.issuperset(reasons)
+                or sum(integer(count, 1, omitted) for count in reasons.values()) != omitted):
             invalid()
         integer(intake.get('configured_sources'), active, 1000)
         evaluated = integer(intake.get('evaluated_at'), 0, now)
@@ -78,7 +82,7 @@ def observed_input_diagnostics(root: Path, now: int | None = None):
             invalid()
         state = document(data)
         if (type(state) is not dict or type(state.get('Version')) is not int or state['Version'] != 2
-                or type(state.get('Sources')) is not list or len(state['Sources']) != active
+                or type(state.get('Sources')) is not list or len(state['Sources']) != current_sources
                 or int(timestamp(state.get('EvaluatedAt'), True).timestamp()) != evaluated):
             invalid()
         records = references = stored = decoded = 0

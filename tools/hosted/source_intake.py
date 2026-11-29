@@ -18,6 +18,8 @@ SAFE_REASONS=frozenset({'asset_unavailable','discovery_index_unavailable','schem
 
 REFRESH_OMISSIONS = frozenset({'asset_unavailable', 'discovery_index_unavailable', 'publication_metadata_unavailable',
                               'publication_expired', 'content_expired', 'publication_not_payload_bound'})
+OPTIONAL_ROUTING_FIELDS = frozenset({'bgp_origins', 'bgp_paths', 'as_relationships', 'rpki_status'})
+ROUTING_TRANSPORT_OMISSIONS = frozenset({'asset_unavailable', 'discovery_index_unavailable', 'publication_metadata_unavailable'})
 
 
 def verified_refresh_population(private, state, expected):
@@ -42,6 +44,23 @@ def verified_refresh_population(private, state, expected):
                     for key in expected - surviving))
 
 
+def verified_optional_routing_omissions(private, state, active):
+    """Count optional routing outages only after complete intake accounting."""
+    expected = {source['id']: source for source in active}
+    if not verified_refresh_population(private, state, set(expected)):
+        return 0
+    current = {row['ID'] for row in state['Sources']}
+    missing = expected.keys() - current
+    decisions = {row['ID']: row for row in private['IntakeDecisions']}
+    for key in missing:
+        source = expected[key]
+        fields = source['public_fields']
+        if (source['category'] not in ('bgp', 'rpki') or not fields or not OPTIONAL_ROUTING_FIELDS.issuperset(fields)
+                or decisions[key]['Reason'] not in ROUTING_TRANSPORT_OMISSIONS):
+            return 0
+    return len(missing)
+
+
 def aggregate(private, expected, clock, catalog_count):
     # Emit controlled aggregate categories only. Never copy a source identity,
     # URL, raw parser error, receipt or normalized record into public evidence.
@@ -61,10 +80,13 @@ def aggregate(private, expected, clock, catalog_count):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--report',type=Path,default=ROOT/'reports/source-intake.json')
-    parser.add_argument('--refresh', action='store_true', help='Checkpoint verified surviving sources for production qualification')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--refresh', action='store_true', help='Checkpoint verified surviving sources for production qualification')
+    mode.add_argument('--integration', action='store_true', help='Proceed to production qualification if only optional routing inputs are unreachable')
     args=parser.parse_args()
     configs=load_configs()
-    expected={source['id'] for source in configs['sources']['sources'] if source['admission']=='active'}
+    active=[source for source in configs['sources']['sources'] if source['admission']=='active']
+    expected={source['id'] for source in active}
     if not expected:
         raise ContractError('no reviewed active source inputs')
     clock=int(datetime.now(timezone.utc).timestamp())
@@ -76,18 +98,26 @@ def main():
     # A successful process and admission labels do not prove current intake.
     document=aggregate(private,expected,clock,len(configs['sources']['sources']))
     state_bytes = (ROOT/'.atlas-private/state-v1.json').read_bytes()
+    optional_omissions = 0
+    if args.integration and not document['all_active_current']:
+        optional_omissions = verified_optional_routing_omissions(private, json.loads(state_bytes), active)
+    if args.integration:
+        document['verified_optional_routing_omissions'] = optional_omissions
     document.update(normalized_state_sha256=sha256(state_bytes).hexdigest(),
         source_catalog_sha256=sha256((ROOT/'configs/sources.yaml').read_bytes()).hexdigest())
     args.report.parent.mkdir(parents=True,exist_ok=True)
     args.report.write_bytes(canonical_bytes(document))
     if not document['all_active_current']:
         print('Actual intake aggregate: '+json.dumps(document['blocked_reason_counts'],sort_keys=True),file=sys.stderr)
-        if not args.refresh:
+        if not args.refresh and not optional_omissions:
             raise ContractError('actual intake did not retain the required source population')
     if args.refresh:
         if not verified_refresh_population(private, json.loads(state_bytes), expected):
             raise ContractError('refresh state does not match the verified source population')
         print(f"Verified refresh retained {document['current_sources']} of {len(expected)} reviewed inputs")
+        return
+    if optional_omissions:
+        print(f"Actual intake retained {document['current_sources']} reviewed inputs with {optional_omissions} optional routing outages; production qualification remains required")
         return
     print(f"Actual full-payload intake passed: {document['current_sources']} reviewed inputs; production acceptance remains separate")
 

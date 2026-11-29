@@ -55,10 +55,23 @@ func compactLogicalBytes(r via3.PublicRecord, payloadBytes int) int64 {
 	if r.Inherited {
 		n--
 	}
-	if r.Prefix.IsValid() {
+	if r.Prefix.Addr().Is4() {
+		a := r.Prefix.Addr().As4()
+		n += 4 + decimalBytes(a[0]) + decimalBytes(a[1]) + decimalBytes(a[2]) + decimalBytes(a[3]) + decimalBytes(uint8(r.Prefix.Bits()))
+	} else if r.Prefix.IsValid() {
 		n += len(r.Prefix.AppendTo(scratch[:0]))
 	}
 	return int64(n)
+}
+
+func decimalBytes(n uint8) int {
+	if n >= 100 {
+		return 3
+	}
+	if n >= 10 {
+		return 2
+	}
+	return 1
 }
 
 func compactHeader(r via3.PublicRecord) ([compactRunHeader]byte, error) {
@@ -108,14 +121,28 @@ func encodeCompactRunRecord(r via3.PublicRecord) (encoded, error) {
 	if err != nil {
 		return encoded{}, err
 	}
-	data, err := json.Marshal(payload)
+	var frame []byte
+	switch v := payload.(type) {
+	case *via3.QualityData:
+		frame, err = appendRunQuality(append(make([]byte, 0, compactRunHeader+220), header[:]...), v)
+	case *via3.ProfileData:
+		if v.IPv6 == nil && len(v.Cells) <= via3.IPv4ProfileUnits {
+			frame, err = appendIPv4RunProfile(append(make([]byte, 0, compactRunHeader+48+230*len(v.Cells)), header[:]...), v)
+		}
+	}
 	if err != nil {
 		return encoded{}, err
 	}
-	logical := compactLogicalBytes(r, len(data))
-	frame := make([]byte, compactRunHeader+len(data))
-	copy(frame, header[:])
-	copy(frame[compactRunHeader:], data)
+	if frame == nil {
+		data, err := json.Marshal(payload)
+		if err != nil {
+			return encoded{}, err
+		}
+		frame = make([]byte, compactRunHeader+len(data))
+		copy(frame, header[:])
+		copy(frame[compactRunHeader:], data)
+	}
+	logical := compactLogicalBytes(r, len(frame)-compactRunHeader)
 	return encoded{key: identity(r), data: frame, logicalBytes: logical, compact: true}, nil
 }
 

@@ -14,9 +14,11 @@ import (
 
 // Only private temporary runs use this container. Logical record frames and all
 // record/sort/partition limits are unchanged. Each independent 1-MiB segment is
-// length-bound and authenticated before exposing decoded bytes. A terminator
-// makes truncation at a complete segment boundary distinguishable from EOF.
-const privateRunMagic = "VPRZ\x01\x00\x00\x00"
+// length-bound and authenticated before decompression. The digest covers the
+// complete stored frame, including its checksum. The decoder independently
+// checks the frame profile, decoded length and checksum. A terminator makes
+// truncation at a complete segment boundary distinguishable from EOF.
+const privateRunMagic = "VPRZ\x02\x00\x00\x00"
 const privateRunBlockBytes = 1 << 20
 const privateRunStoredMax = privateRunBlockBytes + 1024
 const privateRunSegmentHeader = 40
@@ -135,7 +137,7 @@ func (w *privateRunWriter) segment() error {
 	var header [privateRunSegmentHeader]byte
 	binary.LittleEndian.PutUint32(header[:4], uint32(len(w.encoded)))
 	binary.LittleEndian.PutUint32(header[4:8], uint32(len(w.pending)))
-	digest := sha256.Sum256(w.pending)
+	digest := sha256.Sum256(w.encoded)
 	copy(header[8:], digest[:])
 	// Reserve the entire segment before writing either its header or body.
 	if err := w.ctx.Err(); err != nil {
@@ -301,6 +303,13 @@ func (r *privateRunReader) segment() error {
 			return err
 		}
 	}
+	digest := sha256.Sum256(r.encoded)
+	if !bytes.Equal(digest[:], header[8:]) {
+		if r.proof != nil {
+			return errOwnedRunProof
+		}
+		return errors.New("private run segment digest mismatch")
+	}
 	if err := validatePrivateRunFrame(r.encoded, uint64(decoded)); err != nil {
 		return err
 	}
@@ -315,10 +324,6 @@ func (r *privateRunReader) segment() error {
 	}
 	if len(result) != int(decoded) {
 		return errors.New("private run decoded length mismatch")
-	}
-	digest := sha256.Sum256(result)
-	if !bytes.Equal(digest[:], header[8:]) {
-		return errors.New("private run segment digest mismatch")
 	}
 	r.decoded = result
 	r.offset = 0
@@ -341,8 +346,9 @@ func (r *privateRunReader) checkOwnedSegment(header [privateRunSegmentHeader]byt
 		return errOwnedRunProof
 	}
 	i := r.proofIndex % ownedProofBlockLength
-	original := &r.proofBlock.segments[i]
-	if original.header != header || original.stored != sha256.Sum256(r.encoded) {
+	// The original header binds the stored frame SHA-256. The ordinary
+	// digest check verifies those exact bytes once for both proof modes.
+	if r.proofBlock.segments[i] != header {
 		return errOwnedRunProof
 	}
 	r.proofIndex++
@@ -376,7 +382,7 @@ func (r *privateRunReader) Close() {
 }
 
 // Reject concatenated/skippable/dictionary frames and oversized windows before
-// decoding. Content size, CRC, exact frame extent and decoded SHA are all bound.
+// decoding. Content size, CRC and exact frame extent are bound by the stored SHA.
 func validatePrivateRunFrame(data []byte, decoded uint64) error {
 	var h zstd.Header
 	if err := h.Decode(data); err != nil {

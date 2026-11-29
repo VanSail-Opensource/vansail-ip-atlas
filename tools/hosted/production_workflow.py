@@ -182,6 +182,27 @@ def failure_category(path, start, *, phase=None):
         pass
     return 'command-failed'
 
+
+def benchmark_runtime_failure(path, start):
+    """Read only a complete current-command marker with bounded integer times."""
+    try:
+        with path.open('rb') as stream:
+            stream.seek(0,2);end=stream.tell();offset=max(start,end-65536)
+            stream.seek(offset)
+            data=stream.read(65536)
+        if offset>start:
+            data=data.partition(b'\n')[2]
+        for line in reversed(data.split(b'\n')[:-1]):
+            match=re.fullmatch(rb'ATLAS_BENCHMARK_RUNTIME ([1-9][0-9]{0,7}) (180000|480000|2100000)',line)
+            if match:
+                measured,limit=map(int,match.groups())
+                if limit<=measured<=86400000:
+                    return measured,limit
+    except OSError:
+        pass
+    return None
+
+
 def run(argv, *, output=None):
     private=ROOT/'.atlas-private';private.mkdir(exist_ok=True,mode=0o700)
     # Only these fixed labels may reach public logs. Never echo arbitrary argv,
@@ -204,7 +225,11 @@ def run(argv, *, output=None):
                 print('Production compiler counters: '+json.dumps(row,sort_keys=True,separators=(',',':')),flush=True)
     if result.returncode:
         print('Production step failed: '+phase,file=sys.stderr,flush=True)
-        print('Production failure category: '+failure_category(private/'stage.log',start,phase=phase),file=sys.stderr,flush=True)
+        runtime=benchmark_runtime_failure(private/'stage.log',start) if phase=='measure-production-builds' else None
+        category='benchmark-runtime-budget' if runtime else failure_category(private/'stage.log',start,phase=phase)
+        print('Production failure category: '+category,file=sys.stderr,flush=True)
+        if runtime:
+            print(f'Production benchmark runtime measured_ms={runtime[0]} limit_ms={runtime[1]}',file=sys.stderr,flush=True)
         raise ContractError('production stage command failed; private diagnostics remain on runner')
     print('Production step completed: '+phase,flush=True)
 

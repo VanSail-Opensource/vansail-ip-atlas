@@ -146,6 +146,19 @@ class CandidateClockTests(unittest.TestCase):
         log.write_bytes(previous + label + b': private-value\n')
         self.assertEqual(workflow.failure_category(log, len(previous)), 'command-failed')
 
+    def test_benchmark_runtime_marker_is_bounded_complete_and_current(self):
+        log = self.private / 'stage.log'
+        marker = b'ATLAS_BENCHMARK_RUNTIME 679213 480000'
+        previous = marker + b'\n'
+        for data, want in ((b'', None), (marker, None), (marker + b'\n', (679213, 480000)),
+                           (marker + b' private-source\n', None),
+                           (b'ATLAS_BENCHMARK_RUNTIME 479999 480000\n', None),
+                           (b'ATLAS_BENCHMARK_RUNTIME 700000 400000\n', None),
+                           (b'ATLAS_BENCHMARK_RUNTIME 99999999 480000\n', None)):
+            with self.subTest(data=data):
+                log.write_bytes(previous + data)
+                self.assertEqual(workflow.benchmark_runtime_failure(log, len(previous)), want)
+
     def test_pages_failure_category_is_exact_current_and_pages_only(self):
         log = self.private / 'stage.log'
         marker = b'ATLAS_PAGES_FAILURE asset-upload http-503'

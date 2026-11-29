@@ -3,6 +3,7 @@ package pipeline
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -202,6 +203,21 @@ func TestPrivateRunCompressionRejectsCorruptionAndTruncation(t *testing.T) {
 	oversized := bytes.Clone(good)
 	binary.LittleEndian.PutUint32(oversized[12:16], privateRunBlockBytes+1)
 	assertBadCompressedRun(t, oversized)
+}
+
+func TestPrivateRunValidatesFrameAndChecksumAfterVerifyingStoredDigest(t *testing.T) {
+	good, _ := compressedRunFixture(t, []byte("independent frame integrity checks"))
+	const start = len(privateRunMagic)
+	const bodyStart = start + privateRunSegmentHeader
+	stored := int(binary.LittleEndian.Uint32(good[start : start+4]))
+	if digest := sha256.Sum256(good[bodyStart : bodyStart+stored]); !bytes.Equal(digest[:], good[start+8:bodyStart]) {
+		t.Fatal("header does not bind the stored frame")
+	}
+	bad := bytes.Clone(good)
+	bad[bodyStart+stored-1] ^= 1 // Corrupt only the Zstandard checksum.
+	digest := sha256.Sum256(bad[bodyStart : bodyStart+stored])
+	copy(bad[start+8:bodyStart], digest[:])
+	assertBadCompressedRun(t, bad)
 }
 
 func assertBadCompressedRun(t *testing.T, data []byte) {

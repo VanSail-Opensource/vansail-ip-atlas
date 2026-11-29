@@ -3,6 +3,7 @@ package pipeline
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"net/netip"
 	"reflect"
 	"testing"
@@ -91,6 +92,35 @@ func TestCompactRunRejectsMalformedHeaderAndUnion(t *testing.T) {
 	r.Coordinates = &via3.CoordinateData{}
 	if _, err = encodeCompactRunRecord(r); err == nil {
 		t.Fatal("extra union silently dropped")
+	}
+}
+
+func TestCompactRunFastQualityAndProfileMatchGenericJSON(t *testing.T) {
+	for _, score := range []*uint8{nil, new(uint8(0)), new(uint8(100))} {
+		for _, number := range []float64{0, math.Copysign(0, -1), 0.12345678901234568, 1e-6, 1e-7, -1e-9, 1e21, math.SmallestNonzeroFloat64} {
+			for _, value := range []*float64{nil, &number} {
+				p := netip.MustParsePrefix("11.1.2.0/24")
+				q := &via3.QualityData{Score: score, Confidence: 3, Reasons: 4096, Exact: value, Prefix: value, Neighbors: value, Assessed: [4]bool{true, false, false, true}, CoverageComplete: true}
+				cell := via3.CellData{Address: p.Addr().Next(), Usage: 3, Assignment: 2, Anycast: new(true), DirectedBroadcast: new(false), Score: score, Confidence: 3, Reasons: 4096, ExactRisk: value, AttachNetwork: true, CoverageComplete: true}
+				for _, r := range []via3.PublicRecord{
+					{Version: 3, Kind: 6, Prefix: p, Quality: q},
+					{Version: 3, Kind: 7, Prefix: p, Profile: &via3.ProfileData{Cells: []via3.CellData{cell, {Address: cell.Address.Next()}}}},
+					{Version: 3, Kind: 7, Prefix: p, Profile: &via3.ProfileData{Cells: []via3.CellData{}}},
+					{Version: 3, Kind: 7, Prefix: p, Profile: &via3.ProfileData{DominantASN: 13335}},
+				} {
+					body, _ := runPayload(r)
+					want, wantErr := json.Marshal(body)
+					got, err := encodeCompactRunRecord(r)
+					if err != nil || wantErr != nil || !bytes.Equal(got.data[compactRunHeader:], want) {
+						t.Fatalf("kind %d changed JSON bytes: %v (%v)", r.Kind, err, wantErr)
+					}
+				}
+			}
+		}
+	}
+	q := via3.PublicRecord{Version: 3, Kind: 6, Prefix: netip.MustParsePrefix("11.1.2.0/24"), Quality: &via3.QualityData{Exact: new(math.NaN())}}
+	if _, err := encodeCompactRunRecord(q); err == nil {
+		t.Fatal("nonfinite quality accepted")
 	}
 }
 

@@ -133,7 +133,7 @@ func compareCanonicalFrames(ctx context.Context, workspace string, part RecordPa
 	var buffer bytes.Buffer
 	encoder := json.NewEncoder(&buffer)
 	compare := func(record NormalizedRecord, data []byte) error {
-		if (record.Geo != nil && canonicalWriterGeo(data, record.Geo)) || canonicalWriterRouting(data, record) {
+		if (record.Geo != nil && canonicalWriterGeo(data, record.Geo)) || canonicalWriterRouting(data, record) || canonicalWriterExactEvidence(data, record) {
 			return emit(record, data)
 		}
 		buffer.Reset()
@@ -369,6 +369,12 @@ func (w *RecordWriter) Append(record NormalizedRecord) error {
 	}
 	if err := record.Validate(); err != nil {
 		return err
+	}
+	if record.Kind == RecordEvidence {
+		var scratch [768]byte
+		if data, ok := appendWriterExactEvidence(scratch[:0], record); ok {
+			return w.appendEncoded(data)
+		}
 	}
 	data, err := json.Marshal(record)
 	if err != nil {

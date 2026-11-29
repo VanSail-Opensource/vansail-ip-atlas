@@ -27,6 +27,21 @@ watchPostEffect(onCleanup => {
 })
 const nodeName = (asn: number) => identityNames.value.get(asn) || supplementalNames.value.get(asn)
 const nodeLabel = (asn: number) => nodeName(asn) || `AS${asn}`
+const labelRuler = shallowRef<CanvasRenderingContext2D>()
+onMounted(() => {
+  if (!svg.value) return
+  const ruler = document.createElement('canvas').getContext('2d')
+  const family = getComputedStyle(svg.value).getPropertyValue('--mono').trim()
+  if (ruler && family) {
+    ruler.font = `500 11px ${family}`
+    labelRuler.value = ruler
+  }
+})
+// Keep the actual text range inside its opaque backing, not just the
+// rasterized CSS ellipsis. Preserve the complete name in the node title.
+const renderedLabels = computed(() => new Map(projection.value.nodes.map(({ asn }) => [
+  asn, fitGraphLabel(nodeLabel(asn), 118, value => labelRuler.value?.measureText(value).width ?? [...value].length * 11),
+])))
 const nodeTitle = (asn: number) => {
   const name = nodeName(asn)
   return `${name ? `${name} · ` : ''}AS${asn}${projection.value.truncatedTerminals.includes(asn) ? ' · a route suffix is clipped here' : ''}`
@@ -180,7 +195,7 @@ watch(() => props.origin, () => { activePath.value = -1; originalOpen.value = fa
         <!-- Pan/zoom only changes the outer transform. Reuse each child until
              its projection, label or route emphasis actually changes. -->
         <path v-for="edge in projection.edges" :key="edge.key" v-memo="[edge, edgeDimmed(edge)]" :d="`M ${projection.byId.get(edge.from)!.x} ${projection.byId.get(edge.from)!.y} L ${projection.byId.get(edge.to)!.x} ${projection.byId.get(edge.to)!.y}`" class="graph-edge" :data-relation="edge.relation" :class="{ dimmed: edgeDimmed(edge) }"><title>{{ `AS${edge.from} → AS${edge.to}: ${edge.relation.replaceAll('_', ' ')}; observed adjacency; original hops ${edge.fromOriginalPosition} → ${edge.toOriginalPosition}${edge.inferred ? '; inferred relationship' : ''}` }}</title></path>
-        <g v-for="node in projection.nodes" :key="node.asn" v-memo="[node, nodeDimmed(node.asn), nodeName(node.asn)]" class="graph-node" :transform="`translate(${node.x} ${node.y})`" :class="{ origin: node.asn === origin, truncated: projection.truncatedTerminals.includes(node.asn), dimmed: nodeDimmed(node.asn) }"><title>{{ nodeTitle(node.asn) }}</title><circle r="20"/><foreignObject x="-62" y="26" width="124" height="20"><div xmlns="http://www.w3.org/1999/xhtml" class="graph-node-label" dir="auto">{{ nodeLabel(node.asn) }}</div></foreignObject></g>
+        <g v-for="node in projection.nodes" :key="node.asn" v-memo="[node, nodeDimmed(node.asn), nodeName(node.asn), renderedLabels.get(node.asn)]" class="graph-node" :transform="`translate(${node.x} ${node.y})`" :class="{ origin: node.asn === origin, truncated: projection.truncatedTerminals.includes(node.asn), dimmed: nodeDimmed(node.asn) }"><title>{{ nodeTitle(node.asn) }}</title><circle r="20"/><foreignObject x="-62" y="26" width="124" height="20"><div xmlns="http://www.w3.org/1999/xhtml" class="graph-node-label" dir="auto">{{ renderedLabels.get(node.asn) }}</div></foreignObject></g>
       </g>
       <foreignObject v-if="!projection.nodes.length" :x="projection.bounds.width / 2 - 180" :y="projection.bounds.height / 2 - 13" width="360" height="26"><div xmlns="http://www.w3.org/1999/xhtml" class="empty-graph-label">No observed path is available</div></foreignObject>
     </svg>

@@ -23,7 +23,7 @@ func (d *CanonicalRecordDecoder) Decode(data []byte) (NormalizedRecord, error) {
 	if err != nil {
 		return NormalizedRecord{}, err
 	}
-	if (record.Geo != nil && canonicalWriterGeo(data, record.Geo)) || canonicalWriterRouting(data, record) {
+	if (record.Geo != nil && canonicalWriterGeo(data, record.Geo)) || canonicalWriterRouting(data, record) || canonicalWriterExactEvidence(data, record) {
 		return record, nil
 	}
 	if d.encoder == nil {

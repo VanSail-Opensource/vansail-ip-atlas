@@ -38,6 +38,14 @@ func TestWriterExactEvidenceMatchesStrictDecode(t *testing.T) {
 					x := Evidence{Family: "independent-fixture", Signal: "cloudflare_proxyip", Address: netip.MustParseAddr(address), Current: true,
 						SourcePublishedAt: stamp, ItemPublishedAt: published, Weight: weight, SubscriptionLiteral: literal}
 					data := testExactFrame(t, x)
+					var scratch [768]byte
+					row := NormalizedRecord{Version: 3, Kind: RecordEvidence, Evidence: &x}
+					if encoded, ok := appendWriterExactEvidence(scratch[:0], row); !ok || !bytes.Equal(data, encoded) || !canonicalWriterExactEvidence(data, row) {
+						t.Fatal("fast writer changed the default evidence spelling")
+					}
+					if canonicalWriterExactEvidence(append([]byte{' '}, data...), row) {
+						t.Fatal("noncanonical evidence accepted by the fast comparison")
+					}
 					want, err := ordinaryEvidenceFrame(data)
 					if err != nil {
 						t.Fatal(err)
@@ -52,6 +60,29 @@ func TestWriterExactEvidenceMatchesStrictDecode(t *testing.T) {
 					}
 				}
 			}
+		}
+	}
+}
+
+func TestWriterExactEvidenceEncodingRetainsFallback(t *testing.T) {
+	base := Evidence{Family: "fixture", Signal: "proxy", Address: netip.MustParseAddr("192.0.2.1"), Current: true,
+		Weight: 50, SourcePublishedAt: time.Date(2026, 11, 16, 9, 10, 11, 15, time.UTC)}
+	row := NormalizedRecord{Version: 3, Kind: RecordEvidence, Evidence: &base}
+	var scratch [768]byte
+	if encoded, ok := appendWriterExactEvidence(scratch[:0], row); !ok || !bytes.Equal(encoded, testExactFrame(t, base)) {
+		t.Fatal("fractional publication times must retain the writer's exact spelling")
+	}
+	for _, mutate := range []func(*Evidence){
+		func(row *Evidence) { row.Family = "escaped<&" },
+		func(row *Evidence) { row.Family = "観察" },
+		func(row *Evidence) { row.Weight = 1e-10 },
+		func(row *Evidence) { row.SourcePublishedAt = row.SourcePublishedAt.In(time.FixedZone("fixture", 3600)) },
+	} {
+		record := base
+		mutate(&record)
+		row.Evidence = &record
+		if _, ok := appendWriterExactEvidence(scratch[:0], row); ok || canonicalWriterExactEvidence(testExactFrame(t, record), row) {
+			t.Fatal("unfamiliar evidence spelling did not fall through")
 		}
 	}
 }

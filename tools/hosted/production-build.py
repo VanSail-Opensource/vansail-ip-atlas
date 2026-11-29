@@ -30,7 +30,7 @@ sys.path.insert(0, str(ROOT))
 from tools.release_contract.acceptance import BUILD_SCENARIOS, build_gates, require_all
 from tools.release_contract.contracts import ContractError, canonical_bytes, parse_canonical, sha256
 from tools.release_contract.production import read_private
-from tools.hosted.production_benchmarks import (benchmark_identity, case_report, ENVELOPE,
+from tools.hosted.production_benchmarks import (benchmark_identity, case_report, BenchmarkRuntimeExceeded, ENVELOPE,
     json_report, verify_native_lookup)
 from tools.hosted.production_workflow import compile_phase_records
 
@@ -492,6 +492,8 @@ def main() -> int:
         gates = build_gates(report); report["derived_gates"] = gates; require_all(gates)
         return 0
     except (ContractError, OSError, ValueError, KeyError, TypeError) as error:
+        if isinstance(error, BenchmarkRuntimeExceeded):
+            print(f'ATLAS_BENCHMARK_RUNTIME {error.measured_ms} {error.limit_ms}', file=sys.stderr)
         report["errors"].append('production-benchmark-failed'); print('FAIL: production build measurements')
         return 1
     finally:

@@ -140,6 +140,16 @@ class BenchmarkEvidenceTests(unittest.TestCase):
             cases = copy.deepcopy(self.cases); self.mutate(cases, 0, 'case_report', change)
             with self.subTest(change=change), self.assertRaises(ContractError): self.aggregate(cases)
 
+    def test_expiry_budget_rejects_exact_limit_with_elapsed_time(self):
+        row = next(b.json_report(case['case_report'])['scenarios'][0] for case in self.cases
+                   if case['provenance']['job_name'] == 'benchmark-clock_advance-1')
+        row['runtime_ms'] = 480_000
+        with self.assertRaises(b.BenchmarkRuntimeExceeded) as raised:
+            b.validate_row(row, self.identity, 'clock_advance', 1)
+        self.assertEqual((raised.exception.measured_ms, raised.exception.limit_ms), (480_000, 480_000))
+        row['runtime_ms'] -= 1
+        self.assertIs(b.validate_row(row, self.identity, 'clock_advance', 1), row)
+
     def test_native_lookup_recomputes_percentiles_and_rejects_equality(self):
         self.assertEqual(b.verify_native_lookup(self.candidate, self.native), 1000)
         for change in (lambda v: v.update(p95_ns=999), lambda v: v.update(release_id='f'*64),

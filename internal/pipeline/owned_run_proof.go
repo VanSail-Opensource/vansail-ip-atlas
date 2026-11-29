@@ -1,7 +1,6 @@
 package pipeline
 
 import (
-	"crypto/sha256"
 	"errors"
 	"os"
 
@@ -12,20 +11,15 @@ const (
 	ownedProofLimit       = 16 << 20
 	ownedProofBuckets     = 256
 	ownedProofBlockLength = 16
-	// Each block contains 16 original 40-byte headers and 32-byte digests,
+	// Each block contains 16 original 40-byte headers (including digests)
 	// plus a link. Round above the allocation class for this structure.
-	ownedProofBlockCost = 1536
+	ownedProofBlockCost = 768
 )
 
 var errOwnedRunProof = errors.New("compiler-owned run no longer matches its original bytes")
 
-type ownedSegmentProof struct {
-	header [privateRunSegmentHeader]byte
-	stored [sha256.Size]byte
-}
-
 type ownedProofBlock struct {
-	segments [ownedProofBlockLength]ownedSegmentProof
+	segments [ownedProofBlockLength][privateRunSegmentHeader]byte
 	next     *ownedProofBlock
 }
 
@@ -138,7 +132,7 @@ func (p *ownedRunProof) record(header [privateRunSegmentHeader]byte, stored []by
 		}
 		p.last = b
 	}
-	p.last.segments[i] = ownedSegmentProof{header, sha256.Sum256(stored)}
+	p.last.segments[i] = header
 	p.segments++
 	p.size += int64(len(header) + len(stored))
 	return true

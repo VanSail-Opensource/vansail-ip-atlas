@@ -392,7 +392,7 @@ func newEngine(p Policy, evidence []Evidence, coverage []Coverage, mapping []Ori
 	e.originDepths = indexPrefixLengths(e.origins)
 	exacts := map[netip.Addr][]Evidence{}
 	direct := map[uint32][]Evidence{}
-	for _, v := range evidence {
+	for i, v := range evidence {
 		if !v.Current {
 			continue
 		}
@@ -436,7 +436,15 @@ func newEngine(p Policy, evidence []Evidence, coverage []Coverage, mapping []Ori
 			if !v.Address.IsValid() || v.Address.Zone() != "" {
 				return nil, errors.New("invalid exact address")
 			}
-			exacts[v.Address] = append(exacts[v.Address], v)
+			if rows := exacts[v.Address]; len(rows) == 0 && visitor == nil && v == evidence[i] {
+				// The engine consumes this temporary index synchronously. A
+				// singleton can borrow the caller's validated value without
+				// retaining or writing it. A later vote must allocate its own
+				// backing array rather than overwrite the caller's next row.
+				exacts[v.Address] = evidence[i : i+1 : i+1]
+			} else {
+				exacts[v.Address] = append(rows, v)
+			}
 		case ExplicitPrefix:
 			prefix, prefixErr := canonicalPrefix(v.Prefix)
 			if prefixErr != nil {
@@ -584,9 +592,43 @@ func (e *Engine) originSet(addr netip.Addr) []uint32 {
 	}
 	return nil
 }
+func (p Policy) observation(v Evidence, now time.Time) (Signal, SignalPolicy, float64) {
+	signal := v.Signal
+	config := p.Signals[signal]
+	if config.MergeInto != "" {
+		signal = config.MergeInto
+		config = p.Signals[signal]
+	}
+	clock := v.SourcePublishedAt
+	if !v.ItemPublishedAt.IsZero() && v.ItemPublishedAt.Before(clock) {
+		clock = v.ItemPublishedAt
+	}
+	age := math.Max(0, now.Sub(clock).Hours())
+	specificity := p.Specificity[v.Scope]
+	if v.SubscriptionLiteral {
+		specificity = p.SubscriptionSpecificity
+	}
+	contribution := v.Weight / 100 * config.Severity * specificity * math.Exp2(-age/config.HalfLifeHours)
+	return signal, config, contribution
+}
+
 func (p Policy) layer(records []Evidence, now time.Time) (LayerResult, error) {
 	if len(records) == 0 {
 		return LayerResult{Families: []string{}}, nil
+	}
+	if len(records) == 1 {
+		v := records[0]
+		_, config, contribution := p.observation(v, now)
+		if !finite(contribution) {
+			return LayerResult{}, errors.New("nonfinite observation")
+		}
+		if contribution <= 0 {
+			return LayerResult{Observed: true, Families: []string{}}, nil
+		}
+		// The validated order contains this canonical signal exactly once.
+		// For a single positive family the maximum and ordered sum are
+		// both the contribution, so no map or sort is needed.
+		return LayerResult{1 - math.Exp(-config.Beta*contribution), config.Reason, true, []string{v.Family}}, nil
 	}
 	type key struct {
 		signal Signal
@@ -595,22 +637,7 @@ func (p Policy) layer(records []Evidence, now time.Time) (LayerResult, error) {
 	maximum := map[key]float64{}
 	reasons := uint32(0)
 	for _, v := range records {
-		config := p.Signals[v.Signal]
-		signal := v.Signal
-		if config.MergeInto != "" {
-			signal = config.MergeInto
-			config = p.Signals[signal]
-		}
-		clock := v.SourcePublishedAt
-		if !v.ItemPublishedAt.IsZero() && v.ItemPublishedAt.Before(clock) {
-			clock = v.ItemPublishedAt
-		}
-		age := math.Max(0, now.Sub(clock).Hours())
-		specificity := p.Specificity[v.Scope]
-		if v.SubscriptionLiteral {
-			specificity = p.SubscriptionSpecificity
-		}
-		contribution := v.Weight / 100 * config.Severity * specificity * math.Exp2(-age/config.HalfLifeHours)
+		signal, config, contribution := p.observation(v, now)
 		if !finite(contribution) {
 			return LayerResult{}, errors.New("nonfinite observation")
 		}
@@ -747,10 +774,14 @@ func (e *Engine) Lookup(addr netip.Addr) (QualityResult, error) {
 		return QualityResult{Confidence: "unrated"}, errors.New("zoned lookup address rejected")
 	}
 	addr = addr.Unmap()
-	result := QualityResult{Confidence: "unrated"}
 	if !addr.IsValid() || addr.Zone() != "" {
-		return result, errors.New("invalid lookup address")
+		return QualityResult{Confidence: "unrated"}, errors.New("invalid lookup address")
 	}
+	return e.lookupCanonical(addr, e.originSet(addr))
+}
+
+func (e *Engine) lookupCanonical(addr netip.Addr, origins []uint32) (QualityResult, error) {
+	result := QualityResult{Confidence: "unrated"}
 	exact := e.exact[addr].layer
 	exactFamilies := e.complete(Exact, addr)
 	prefixFamilies := e.complete(ExplicitPrefix, addr)
@@ -769,7 +800,6 @@ func (e *Engine) Lookup(addr netip.Addr) (QualityResult, error) {
 		v := e.policy.Weights[1] * prefix.risk
 		result.Contributions[1] = &v
 	}
-	origins := e.originSet(addr)
 	var asnSets []map[string]struct{}
 	sharedCoverage := len(e.asnCoverage) != 0
 	maxContribution := 0.0

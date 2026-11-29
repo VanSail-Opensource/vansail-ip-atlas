@@ -41,6 +41,15 @@ PROVENANCE_KEYS = {'run_id', 'run_attempt', 'job_id', 'job_name', 'artifact_id',
                    'case_report_sha256', 'budget_report_sha256'}
 
 
+class BenchmarkRuntimeExceeded(ContractError):
+    """Rejected case with source-free elapsed time and strict limit."""
+
+    def __init__(self, measured_ms, limit_ms):
+        super().__init__('production benchmark exceeded its runtime limit')
+        self.measured_ms = measured_ms
+        self.limit_ms = limit_ms
+
+
 def fail():
     raise ContractError('invalid bound production benchmark evidence')
 
@@ -147,8 +156,10 @@ def validate_row(row, identity, scenario, sample):
     integer(row['clock'], identity['evaluated_at'])
     if (scenario == 'clock_advance') != (row['clock'] > identity['evaluated_at']):
         fail()
-    if (row['runtime_ms'] >= LIMIT_CONTRACT['runtime_ms'][scenario]
-            or row['process_group_peak_rss_bytes'] >= LIMIT_CONTRACT['rss_bytes']
+    limit_ms = LIMIT_CONTRACT['runtime_ms'][scenario]
+    if row['runtime_ms'] >= limit_ms:
+        raise BenchmarkRuntimeExceeded(row['runtime_ms'], limit_ms)
+    if (row['process_group_peak_rss_bytes'] >= LIMIT_CONTRACT['rss_bytes']
             or row['scratch_peak_bytes'] >= LIMIT_CONTRACT['scratch_bytes']
             or row['physical_free_low_water_bytes'] < LIMIT_CONTRACT['disk_reserve_bytes']
             or allocation_gate(row) != 'passed'):

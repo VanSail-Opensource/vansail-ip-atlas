@@ -124,6 +124,20 @@ fully accepted grouped leaf can retain its individual static kinds.
 
 ## Storage and failure behavior
 
+Expiry rebuilds still evaluate scores at the advanced clock. Singleton evidence
+uses the same ordered family maximum, and a non-exact IPv4 lookup can share the
+current `/24` result only when no finer origin, prefix evidence or coverage
+boundary exists. Exact hosts still have separate leave-one-out results. Spatial
+quality and profile rows may be prepared one batch ahead of the sorter, which
+continues to validate and consume them in the original order.
+
+The `VPRZ` version 2 private run binds each stored Zstandard frame to its
+SHA-256. The same digest is recorded in the compiler's owned segment proof.
+Readers still verify the exact frame extent, decoded length and Zstandard
+checksum. Compact quality and profile bodies retain the original JSON bytes
+and logical size accounting. The private run version is not a VIA3 change, and
+neither private cache is transported in production checkpoints.
+
 The closed inventory is authenticated, with bounded entries and object metadata.
 Every used object is checked against its actual bytes. Imported normalized
 objects remain ordinary strict-read inputs; an authenticated cache entry cannot

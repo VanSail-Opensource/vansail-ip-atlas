@@ -463,11 +463,12 @@ func (e *Engine) Profile24(addr netip.Addr) (Profile24, error) {
 			break
 		}
 		fact := e.exact[host]
-		quality, err := e.Lookup(host)
+		matched := e.originSet(host)
+		quality, err := e.lookupCanonical(host, matched)
 		if err != nil {
 			return out, err
 		}
-		origins := e.Origins(host)
+		origins := append([]uint32(nil), matched...)
 		out.Cells = append(out.Cells, Cell{host, fact.layer.Reasons, quality, origins})
 		if fact.layer.Reasons != 0 {
 			out.PositiveCount++

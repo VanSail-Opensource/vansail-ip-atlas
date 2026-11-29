@@ -49,6 +49,28 @@ func closeRisk(t *testing.T, got, want float64) {
 	}
 }
 
+func TestSingletonEvidenceMatchesOrderedFamilyReduction(t *testing.T) {
+	policy := testPolicy(t)
+	for _, signal := range policy.Order {
+		for _, weight := range []float64{0, 1e-20, 0.37, 100} {
+			record := riskEvidence("192.0.2.1", "single", signal)
+			record.Weight = weight
+			record.ItemPublishedAt = clock().Add(-3 * time.Hour)
+			record.SubscriptionLiteral = signal == "cloudflare_proxyip"
+			now := clock().Add(4 * time.Hour)
+			fast, err := policy.layer([]Evidence{record}, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Repeating the same observation leaves the per-family maximum unchanged.
+			ordinary, err := policy.layer([]Evidence{record, record}, now)
+			if err != nil || math.Float64bits(fast.Risk) != math.Float64bits(ordinary.Risk) || !reflect.DeepEqual(fast, ordinary) {
+				t.Fatalf("singleton changed %s at weight %v: %+v vs %+v (%v)", signal, weight, fast, ordinary, err)
+			}
+		}
+	}
+}
+
 func TestScoringConfigAndPositiveOnly(t *testing.T) {
 	p := testPolicy(t)
 	closeRisk(t, p.Signals["malware"].Beta, 2)

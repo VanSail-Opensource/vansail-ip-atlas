@@ -172,6 +172,23 @@ class ObservedInputDiagnosticTests(unittest.TestCase):
             report.write_text(report.read_text().replace('{', '{"schema_version":1,', 1))
             self.assertEqual(check.observed_input_diagnostics(root, self.clock), {'status': 'unavailable'})
 
+    def test_verified_optional_missing_routing_still_counts_included_inputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            state, report = self.fixture()
+            report.update(configured_sources=3, active_sources=3, all_active_current=False,
+                          verified_optional_routing_omissions=1,
+                          blocked_reason_counts={'discovery_index_unavailable': 1})
+            self.write(root, state, report)
+            self.assertEqual(check.observed_input_diagnostics(root, self.clock + 1)['normalized_records'], 40)
+            for override in ({'verified_optional_routing_omissions': True},
+                             {'verified_optional_routing_omissions': 0},
+                             {'blocked_reason_counts': {'discovery_index_unavailable': 2}},
+                             {'blocked_reason_counts': {'publication_expired': 1}},
+                             {'all_active_current': True}):
+                self.write(root, state, dict(report, **override))
+                self.assertEqual(check.observed_input_diagnostics(root, self.clock), {'status': 'unavailable'})
+
     def test_malformed_partition_counters_and_unsupported_storage_are_unavailable(self):
         for key, value in [('Records', True), ('Records', 1.0), ('Records', '10'),
                            ('Records', 0), ('Records', 100001), ('Bytes', -1),

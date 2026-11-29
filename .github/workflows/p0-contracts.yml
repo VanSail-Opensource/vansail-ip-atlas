@@ -125,10 +125,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/atlas-setup
-      - name: Verify full actual reviewed source intake
+      - name: Verify actual reviewed source intake
         env:
           ATLAS_GITHUB_METADATA_TOKEN: ${{ github.token }}
-        run: python tools/hosted/runner_budget.py --report reports/intake-runner-budget.json -- python tools/hosted/source_intake.py
+        run: python tools/hosted/runner_budget.py --report reports/intake-runner-budget.json -- python tools/hosted/source_intake.py --integration
       - name: Compile and measure actual admitted data without publishing
         run: python tools/hosted/runner_budget.py --report reports/data-check-runner-budget.json -- python tools/hosted/production_data_check.py
       - name: Install the locked website dependencies

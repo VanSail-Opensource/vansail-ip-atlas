@@ -139,6 +139,7 @@ func IntelligenceProducer(state intelligence.BuildState, policy intelligence.Pol
 		profiles := map[netip.Prefix]struct{}{}
 		exacts := map[netip.Addr]*via3.QualityData{}
 		var regions qualityRegions
+		var blockLookup qualityBlockLookup
 		if len(inputs) == 1 && inputs[0].scope.IsValid() {
 			if err := regions.addBoundary(inputs[0].scope); err != nil {
 				return err
@@ -210,6 +211,7 @@ func IntelligenceProducer(state intelligence.BuildState, policy intelligence.Pol
 						if err := regions.add(v.Prefix); err != nil {
 							return err
 						}
+						blockLookup.observeBoundary(v.Prefix)
 					case intelligence.ASN:
 						if err := trackASN(v.ASN); err != nil {
 							return err
@@ -227,8 +229,11 @@ func IntelligenceProducer(state intelligence.BuildState, policy intelligence.Pol
 						if err := trackASN(v.ASN); err != nil {
 							return err
 						}
-					} else if err := regions.add(v.Prefix); err != nil {
-						return err
+					} else {
+						if err := regions.add(v.Prefix); err != nil {
+							return err
+						}
+						blockLookup.observeBoundary(v.Prefix)
 					}
 					if v.Layer == intelligence.Neighbors24 {
 						p, err := canonicalMappingPrefix(v.Prefix)
@@ -258,6 +263,7 @@ func IntelligenceProducer(state intelligence.BuildState, policy intelligence.Pol
 					if err := regions.add(p); err != nil {
 						return err
 					}
+					blockLookup.observeBoundary(p)
 					// NewEngine validates every origin before any output. Only the
 					// full producer needs the reverse index for its ASN rows.
 					if !spatialOutputsOnly {
@@ -406,86 +412,94 @@ func IntelligenceProducer(state intelligence.BuildState, policy intelligence.Pol
 				return err
 			}
 		}
-		profileKeys := make([]netip.Prefix, 0, len(profiles))
-		for p := range profiles {
-			if mappingScope.IsValid() && (p.Bits() < mappingScope.Bits() || !mappingScope.Contains(p.Addr())) {
-				continue
-			}
-			profileKeys = append(profileKeys, p)
-		}
-		sortPrefixes(profileKeys)
-		var usageDepths [33]bool
-		for prefix := range usage {
-			if prefix.Addr().Is4() {
-				usageDepths[prefix.Bits()] = true
-			}
-		}
-		var depths []int
-		for bits, used := range usageDepths {
-			if used {
-				depths = append(depths, bits)
-			}
-		}
-		for _, prefix := range profileKeys {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			profile, err := engine.Profile24(prefix.Addr())
-			if err != nil {
-				return err
-			}
-			out := via3.ProfileData{}
-			if profile.DominantASN != nil {
-				out.DominantASN = *profile.DominantASN
-			}
-			for _, cell := range profile.Cells {
-				// The exact IPv4 row and its /24 cell describe the same engine at
-				// this evaluation clock. Keep one result per bounded exact input.
-				data := qualityData(cell.Quality)
-				if data.Score != nil {
-					score := *data.Score
-					data.Score = &score
+		produceQuality := func(ctx context.Context, emit func(via3.PublicRecord) error) error {
+			profileKeys := make([]netip.Prefix, 0, len(profiles))
+			for p := range profiles {
+				if mappingScope.IsValid() && (p.Bits() < mappingScope.Bits() || !mappingScope.Contains(p.Addr())) {
+					continue
 				}
-				exacts[cell.Address] = data
-				var applicable []intelligence.UsageEvidence
-				for _, bits := range depths {
-					applicable = append(applicable, usage[netip.PrefixFrom(cell.Address, bits).Masked()]...)
-					if len(applicable) > 8192 {
-						return errors.New("profile usage working set exceeded")
-					}
-				}
-				u := intelligence.FuseUsage(applicable)
-				typeID, _ := usageType(u.Type)
-				assignmentID, _ := assignmentType(u.Assignment)
-				v := via3.CellData{Address: cell.Address, Usage: typeID, Assignment: assignmentID, Anycast: u.Anycast, DirectedBroadcast: u.DirectedBroadcast, Reasons: cell.Reasons, Score: cell.Quality.Score, Confidence: confidenceID(cell.Quality.Confidence), CoverageComplete: cell.Quality.CoverageComplete, AttachNetwork: len(cell.Origins) > 0}
-				if cell.Quality.Contributions[0] != nil {
-					risk := *cell.Quality.Contributions[0] / policy.Weights[0]
-					v.ExactRisk = &risk
-				}
-				out.Cells = append(out.Cells, v)
+				profileKeys = append(profileKeys, p)
 			}
-			if err := emit(via3.PublicRecord{Version: 3, Kind: 7, Prefix: prefix, Profile: &out}); err != nil {
-				return err
+			sortPrefixes(profileKeys)
+			var usageDepths [33]bool
+			for prefix := range usage {
+				if prefix.Addr().Is4() {
+					usageDepths[prefix.Bits()] = true
+				}
 			}
-		}
-		qualityWriter := qualityBlockWriter{emit: emit}
-		if len(inputs) == 1 {
-			qualityWriter.scope = inputs[0].scope
-		}
-		if err := regions.visit(ctx, mappingScope, func(p netip.Prefix) error {
-			data, exact := exacts[p.Addr()]
-			if data == nil {
-				q, err := engine.Lookup(p.Addr())
+			var depths []int
+			for bits, used := range usageDepths {
+				if used {
+					depths = append(depths, bits)
+				}
+			}
+			for _, prefix := range profileKeys {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				profile, err := engine.Profile24(prefix.Addr())
 				if err != nil {
 					return err
 				}
-				data = qualityData(q)
+				out := via3.ProfileData{}
+				if profile.DominantASN != nil {
+					out.DominantASN = *profile.DominantASN
+				}
+				for _, cell := range profile.Cells {
+					// The exact IPv4 row and its /24 cell describe the same engine at
+					// this evaluation clock. Keep one result per bounded exact input.
+					data := qualityData(cell.Quality)
+					if data.Score != nil {
+						score := *data.Score
+						data.Score = &score
+					}
+					exacts[cell.Address] = data
+					var applicable []intelligence.UsageEvidence
+					for _, bits := range depths {
+						applicable = append(applicable, usage[netip.PrefixFrom(cell.Address, bits).Masked()]...)
+						if len(applicable) > 8192 {
+							return errors.New("profile usage working set exceeded")
+						}
+					}
+					u := intelligence.FuseUsage(applicable)
+					typeID, _ := usageType(u.Type)
+					assignmentID, _ := assignmentType(u.Assignment)
+					v := via3.CellData{Address: cell.Address, Usage: typeID, Assignment: assignmentID, Anycast: u.Anycast, DirectedBroadcast: u.DirectedBroadcast, Reasons: cell.Reasons, Score: cell.Quality.Score, Confidence: confidenceID(cell.Quality.Confidence), CoverageComplete: cell.Quality.CoverageComplete, AttachNetwork: len(cell.Origins) > 0}
+					if cell.Quality.Contributions[0] != nil {
+						risk := *cell.Quality.Contributions[0] / policy.Weights[0]
+						v.ExactRisk = &risk
+					}
+					out.Cells = append(out.Cells, v)
+				}
+				if err := emit(via3.PublicRecord{Version: 3, Kind: 7, Prefix: prefix, Profile: &out}); err != nil {
+					return err
+				}
 			}
-			return qualityWriter.write(p, exact && p.Bits() == p.Addr().BitLen(), data)
-		}); err != nil {
-			return err
+			qualityWriter := qualityBlockWriter{emit: emit}
+			if len(inputs) == 1 {
+				qualityWriter.scope = inputs[0].scope
+			}
+			if err := regions.visit(ctx, mappingScope, func(p netip.Prefix) error {
+				data, exact := exacts[p.Addr()]
+				if data == nil {
+					var err error
+					data, err = blockLookup.lookup(engine, p, exact)
+					if err != nil {
+						return err
+					}
+				}
+				return qualityWriter.write(p, exact && p.Bits() == p.Addr().BitLen(), data)
+			}); err != nil {
+				return err
+			}
+			return qualityWriter.flush()
 		}
-		if err := qualityWriter.flush(); err != nil {
+		if spatialOutputsOnly && (len(exacts) >= 256 || regions.nodes >= 4096) {
+			err = emitSpatialRows(ctx, produceQuality, emit)
+		} else {
+			err = produceQuality(ctx, emit)
+		}
+		if err != nil {
 			return err
 		}
 		if spatialOutputsOnly {
